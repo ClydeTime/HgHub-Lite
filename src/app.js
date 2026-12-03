@@ -1,11 +1,14 @@
 import {createCoverLoader} from './cover-loader.js';
-import {needsConsent,canBrowse,assertConsent} from './content-access.js';
+import {needsConsent as needs,canBrowse as browse,assertConsent as consent} from './content-access.js';
+import {prepareHLS,streamIssue,videoError} from './playback.js';
 import {httpsURL,parseManifest,compareVersions,checkIdentity,importBatch} from './subscriptions.js';
 const TOKEN=__HG_TOKEN__,BUILD=__HG_BUILD__;
 const $=s=>document.querySelector(s),content=$('#content'),message=$('#message');
 const read=(key,fallback)=>JSON.parse(localStorage.getItem('hg.'+key)||JSON.stringify(fallback));
 const write=(key,value)=>localStorage.setItem('hg.'+key,JSON.stringify(value));
 let installed=read('plugins',[]),favorites=read('favorites',[]),active=null,view='home',sequence=0;
+let adultEnabled=read('adultEnabled',false)===true;
+const needsConsent=e=>needs(e,adultEnabled),canBrowse=e=>browse(e,adultEnabled),assertConsent=e=>consent(e,adultEnabled);
 const workers=new Map();
 function tell(text,error=false){message.textContent=text;message.className=error?'error':'';if(error&&$('#sheet').open){let note=$('#sheet-message');if(!note){note=el('p',undefined,{id:'sheet-message',className:'error',role:'alert'});$('#sheet-body').prepend(note);}note.textContent=text;}}
 function el(tag,text,props={}){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;Object.assign(e,props);return e;}
@@ -88,18 +91,25 @@ async function detail(id){
   const source=active,generation=++sequence,returnView=view;view='detail';tell('正在读取详情…');const data=await invoke('media.getDetail',{id});if(generation!==sequence||source!==active)return;
   covers.reset();content.querySelector('video')?.pause();content.replaceChildren(button('← 返回'+(returnView==='library'?'收藏':returnView==='search'?'搜索':'浏览'),()=>show(returnView==='detail'?'home':returnView)),el('h2',data.title),el('p',data.description||'',{className:'muted'}));tell('');
   content.append(favoriteButton({...data,id},source.entry.meta.id,true));
-  const playerArea=el('div'),choices=el('div',undefined,{className:'row'}),video=el('video',undefined,{controls:true,playsInline:true,preload:'metadata'});video.setAttribute('playsinline','');video.onerror=()=>tell('播放失败：检查地址、网络、编码和防盗链要求',true);playerArea.append(choices,video);content.append(playerArea);let playbackSeq=0;
+  const playerArea=el('div'),choices=el('div',undefined,{className:'row'}),video=el('video',undefined,{controls:true,playsInline:true,preload:'metadata'});video.setAttribute('playsinline','');video.onerror=()=>tell(videoError(video.error),true);playerArea.append(choices,video);content.append(playerArea);let playbackSeq=0;
   for(const list of data.playlists||[]){content.append(el('h3',list.label||'播放列表'));const episodes=el('div',undefined,{className:'episodes'});content.append(episodes);
     const add=items=>{for(const ep of items){const b=button(ep.label||ep.title||String(ep.index),async()=>{
       const turn=++playbackSeq;video.pause();video.removeAttribute('src');video.load();choices.replaceChildren();tell('正在解析播放地址…');
       const resolved=await source.call('call',{method:'media.resolvePlayback',params:{mediaId:id,episodeId:ep.id,playlistId:list.id,reason:'play',codecs:media.codecs}});
       if(generation!==sequence||turn!==playbackSeq)return;
-      const valid=(resolved.streams||[]).filter(s=>(!s.kind||s.kind==='media')&&['hls','progressive'].includes(s.format)&&!Object.keys({...source.entry.meta.defaultHeaders,...s.headers}).length&&!s.transforms&&!s.transform&&typeof s.url==='string'&&s.url.startsWith('https://')&&media.formats.includes(s.format));
-      if(!valid.length)throw Error('无可直接播放的 HTTPS 流：本版不支持自定义媒体请求头、解析器、DASH、字节变换；HLS 需 Safari');
+      const candidates=(resolved.streams||[]).map(stream=>({stream,issue:streamIssue(stream,source.entry.meta.defaultHeaders,media.formats)}));
+      const valid=candidates.filter(c=>!c.issue).map(c=>c.stream);
+      if(!valid.length)throw Error(candidates.length?[...new Set(candidates.map(c=>c.issue))].join('；'):'来源没有返回播放地址');
       const select=el('select',undefined,{ariaLabel:'播放清晰度'});valid.forEach((s,i)=>select.append(el('option',s.label||s.format+' '+(i+1),{value:String(i)})));
       const progressKey='progress.'+source.entry.meta.id+'.'+id+'.'+ep.id;
-      const play=()=>{video.src=valid[Number(select.value)].url;video.onloadedmetadata=()=>{const t=read(progressKey,0);if(t>0&&t<video.duration-5)video.currentTime=t;};video.play().catch(()=>tell('地址已就绪，点击播放器开始播放'));};
-      video.ontimeupdate=()=>{if(video.currentTime>0)write(progressKey,Math.floor(video.currentTime));};select.onchange=play;choices.append(select);play();tell('');
+      let qualityTurn=0;
+      const play=async()=>{const quality=++qualityTurn,stream=valid[Number(select.value)];video.pause();video.removeAttribute('src');video.load();tell('正在准备播放…');
+        const url=stream.format==='hls'?await prepareHLS(stream,source.entry.meta.id,data=>api('fetch',data),data=>api('playback',data)):stream.url;
+        if(quality!==qualityTurn||generation!==sequence||turn!==playbackSeq)return;
+        video.src=url;video.onloadedmetadata=()=>{const t=read(progressKey,0);if(t>0&&t<video.duration-5)video.currentTime=t;};tell('');
+        try{await video.play();}catch(e){if(e.name==='NotAllowedError')tell('地址已就绪，点击播放器开始播放');else if(e.name!=='AbortError')tell(videoError(video.error),true);}
+      };
+      video.ontimeupdate=()=>{if(video.currentTime>0)write(progressKey,Math.floor(video.currentTime));};select.onchange=()=>run(play);choices.append(select);await play();
     });if(ep.locked){b.disabled=true;b.title=ep.lockReason||'不可播放';}episodes.append(b);}};add(list.episodes||[]);
     if(list.next && source.methods.includes('media.listEpisodes')){let cursor=list.next;const more=button('更多分集',async()=>{const page=await source.call('call',{method:'media.listEpisodes',params:{mediaId:id,playlistId:list.id,cursor,limit:50}});add(page.items||[]);cursor=page.next;if(!cursor)more.remove();});episodes.append(more);}
   }
@@ -110,7 +120,6 @@ async function install(code,settings={},options={}){
   const index=installed.findIndex(x=>x.meta.id===entry.meta.id),previous=installed[index];
   checkIdentity(entry.meta,options.expected,previous);
   if(index>=0)entry.settings={...installed[index].settings,...settings};
-  entry.matureConsent=entry.meta.mature===true&&previous?.meta.mature===true&&previous.matureConsent===true;
   let handle;
   try{if(needsConsent(entry))entry.status='disabled';else{handle=await load(entry);entry.status='ready';}}
   catch(e){if(previous&&previous.status==='ready'){throw Error('更新未启用，保留已安装插件：'+e.message);}entry.status='incompatible';entry.error=e.message;}
@@ -118,7 +127,7 @@ async function install(code,settings={},options={}){
   write('plugins',installed);if(active?.entry.meta.id===entry.meta.id)active=handle||null;
   if(options.batch){sourceOptions();return {status:entry.status,error:entry.error};}
   if(handle){write('active',entry.meta.id);active=handle;sourceOptions();await show('home');tell('已安装 '+entry.meta.name);}
-  else{sourceOptions();await show('plugins');if(needsConsent(entry))tell('已安装，成人内容默认隐藏；可在此来源的开关中单独确认。');else tell('文件已保存，但不能启用：'+entry.error,true);}
+  else{sourceOptions();await show('plugins');if(needsConsent(entry))tell('已安装，成人内容默认隐藏；可在插件页的统一开关中确认。');else tell('文件已保存，但不能启用：'+entry.error,true);}
 }
 async function downloadText(url,maxBytes=2097152){
   let target=httpsURL(url);
@@ -154,19 +163,22 @@ function previewSubscription(manifest,url){
     const ready=rows.filter(r=>r.status==='ready').length,incompatible=rows.filter(r=>r.status==='incompatible').length,disabled=rows.filter(r=>r.status==='disabled').length;sourceOptions();tell('完成：可启用 '+ready+'，待同意 '+disabled+'，暂不兼容 '+incompatible+'，失败 '+(rows.length-ready-incompatible-disabled));
   },true),results);
 }
-function matureControl(entry){
-  const row=el('div',undefined,{className:'consent-row'}),copy=el('span');copy.append(el('strong','成人内容'),el('small','仅控制此内容源，默认关闭'));
-  const toggle=button('',()=>{
-    if(entry.matureConsent===true){
-      entry.matureConsent=false;entry.status='disabled';write('plugins',installed);workers.get(entry.meta.id)?.stop();workers.delete(entry.meta.id);
-      if(active?.entry.meta.id===entry.meta.id){active=null;localStorage.removeItem('hg.active');}
-      ++sequence;covers.reset();sourceOptions();return show('plugins');
+function matureControl(){
+  const row=el('div',undefined,{className:'consent-row'}),copy=el('span');copy.append(el('strong','成人内容'),el('small','统一控制所有成人内容源，默认关闭'));
+  const apply=async enabled=>{
+    adultEnabled=enabled;write('adultEnabled',enabled);++sourceTurn;++sequence;covers.reset();
+    for(const entry of installed.filter(e=>e.meta.mature===true)){
+      workers.get(entry.meta.id)?.stop();workers.delete(entry.meta.id);
+      if(active?.entry===entry){active=null;localStorage.removeItem('hg.active');}
+      // Activation is lazy: opening the switch never fetches a content page.
+      entry.status=enabled?'ready':'disabled';delete entry.error;
     }
-    const note=el('p','此内容源被标记为成人内容。开启后，它的浏览、搜索、封面和收藏会显示。你可随时在插件页关闭。');
-    showSheet('显示 '+entry.meta.name+' 的成人内容',[note,button('我已成年，同意开启',async()=>{
-      entry.matureConsent=true;write('plugins',installed);closeSheet();await choose(entry.meta.id);
-    },true),button('保持隐藏',()=>closeSheet())]);
-  });toggle.className='consent-switch';toggle.setAttribute('role','switch');toggle.setAttribute('aria-checked',String(entry.matureConsent===true));toggle.setAttribute('aria-label',entry.meta.name+'成人内容');toggle.append(el('span',entry.matureConsent===true?'已开启':'已关闭'));row.append(copy,toggle);return row;
+    write('plugins',installed);closeSheet();sourceOptions();await show('plugins');
+  };
+  const toggle=button('',()=>{
+    if(adultEnabled)return apply(false);
+    showSheet('显示成人内容',[el('p','开启后，所有已安装及以后导入的成人内容源都可使用。关闭后，它们的浏览、搜索、封面和收藏统一隐藏。'),button('我已成年，同意开启',()=>apply(true),true),button('保持隐藏',()=>closeSheet())]);
+  });toggle.className='consent-switch';toggle.setAttribute('role','switch');toggle.setAttribute('aria-checked',String(adultEnabled));toggle.setAttribute('aria-label','所有插件的成人内容');toggle.append(el('span',adultEnabled?'已开启':'已关闭'));row.append(copy,toggle);return row;
 }
 async function pluginPage(generation){
   const panel=el('div',undefined,{className:'panel'});panel.append(el('h2','导入内容源'),el('p','只导入你信任的 HPP JavaScript。此版运行格式兼容子集，Worker 不等同于 HGhub 的 Rust 安全沙箱。',{className:'muted'}));
@@ -176,7 +188,7 @@ async function pluginPage(generation){
   const url=el('input',undefined,{type:'url',placeholder:'HTTPS 插件或 manifest.json 订阅地址',ariaLabel:'插件或订阅地址'}),row=el('div',undefined,{className:'row'});
   row.append(url,button('从网址导入',async()=>{trusted();closeSheet();await importURL(url.value);}));panel.append(row);
   const code=el('textarea',undefined,{placeholder:'粘贴单文件 HPP 插件代码',ariaLabel:'插件代码'});panel.append(code,button('安装粘贴代码',async()=>{trusted();closeSheet();await install(code.value);}),button('安装公开测试片源',async()=>{closeSheet();await install(await(await fetch('/demo.js')).text());},true));
-  const openImport=button('＋ 添加订阅 / 插件',()=>showSheet('添加内容源',[panel]),true);openImport.id='import-open';content.append(el('h2','插件与订阅'),openImport);
+  const openImport=button('＋ 添加订阅 / 插件',()=>showSheet('添加内容源',[panel]),true);openImport.id='import-open';content.append(el('h2','插件与订阅'),matureControl(),openImport);
   const subs=el('div',undefined,{className:'panel'});subs.append(el('h2','已保存的订阅'));
   const loading=el('p','正在读取代理软件中的订阅…');subs.append(loading);content.append(subs);
   try{
@@ -188,7 +200,6 @@ async function pluginPage(generation){
   }catch(e){if(generation!==sequence)return;loading.textContent='无法读取订阅：'+(e.message||String(e));}
   for(const entry of installed){const box=el('div',undefined,{className:'panel'});box.append(el('h2',entry.meta.name),el('p',entry.meta.id+' · '+entry.meta.version,{className:'muted'}));
     if(entry.endpoints?.length){const lines=el('select',undefined,{ariaLabel:entry.meta.name+'站点线路'});for(const line of entry.endpoints)lines.append(el('option',line.label||line.url,{value:line.id}));lines.value=entry.endpointId;lines.onchange=()=>run(async()=>{entry.endpointId=lines.value;write('plugins',installed);await choose(entry.meta.id);});box.append(lines);}
-    if(entry.meta.mature===true)box.append(matureControl(entry));
     if(!needsConsent(entry))box.append(button('重新启用',()=>choose(entry.meta.id)));
     else box.append(el('p','此来源的浏览、搜索、封面和收藏均已隐藏。',{className:'muted'}));
     if(entry.error)box.append(el('p','暂不兼容：'+entry.error));

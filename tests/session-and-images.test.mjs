@@ -53,11 +53,11 @@ test('image bridge preserves binary bytes and strips credentials on cross-origin
   assert.equal(requests[1].headers.authorization,undefined);assert.equal(requests[1].credentials,'omit');assert.equal(requests[1].binary,true);
 });
 
-test('adult content is hidden until explicit per-source consent and hides again on revocation',()=>{
-  const adult={meta:{mature:true},status:'ready'},ordinary={meta:{},status:'ready'};
-  assert.equal(needsConsent(adult),true);assert.equal(canBrowse(adult),false);assert.throws(()=>assertConsent(adult),/隐藏/);
+test('global consent controls all mature sources and ignores old per-source flags',()=>{
+  const adult={meta:{mature:true},status:'ready'},second={meta:{mature:true},status:'ready',matureConsent:true},ordinary={meta:{},status:'ready'};
+  for(const entry of [adult,second]){
+    assert.equal(needsConsent(entry),true);assert.equal(canBrowse(entry),false);assert.throws(()=>assertConsent(entry),/隐藏/);
+    assert.equal(canBrowse(entry,true),true);assert.equal(canBrowse(entry,'true'),false);assert.equal(canBrowse(entry,false),false);
+  }
   assert.equal(canBrowse(ordinary),true);
-  adult.matureConsent=true;assert.equal(canBrowse(adult),true);
-  assert.equal(canBrowse({...adult,matureConsent:'true'}),false);
-  adult.matureConsent=false;assert.equal(canBrowse(adult),false);assert.equal(canBrowse(ordinary),true);
 });

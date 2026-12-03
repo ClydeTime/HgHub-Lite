@@ -1,3 +1,3 @@
-export const needsConsent=entry=>entry?.meta?.mature===true&&entry.matureConsent!==true;
-export const canBrowse=entry=>!!entry&&entry.status==='ready'&&!needsConsent(entry);
-export function assertConsent(entry){if(needsConsent(entry))throw Error('此内容源已隐藏；请在插件页单独开启成人内容开关并确认。');}
+export const needsConsent=(entry,enabled=false)=>entry?.meta?.mature===true&&enabled!==true;
+export const canBrowse=(entry,enabled=false)=>!!entry&&entry.status==='ready'&&!needsConsent(entry,enabled);
+export function assertConsent(entry,enabled=false){if(needsConsent(entry,enabled))throw Error('此内容源已隐藏；请在插件页开启统一的成人内容开关并确认。');}

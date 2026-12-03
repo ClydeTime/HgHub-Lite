@@ -11,6 +11,15 @@ async function handleHG(req, {app, store, send}) {
     const match = /^https:\/\/([^/?#]+)(\/[^?#]*)?(?:[?#].*)?$/i.exec(req.url);
     if (!match || match[1].toLowerCase().replace(/:443$/,'') !== HG_CONFIG.host) return reply(404,{error:'Unknown host'});
     const path = match[2] || '/';
+    if(req.method==='GET'&&path.startsWith('/media/')){
+      const route=/^\/media\/([a-f0-9]{32})\/(index\.m3u8|key-(\d+))$/.exec(path);
+      const records=JSON.parse(store.read('hghub.playback')||'[]');
+      const record=route&&records.find(r=>r.id===route[1]&&r.expires>Date.now());
+      if(!record)return reply(404,{error:'播放准备已过期，请重新点击分集'});
+      if(route[2]==='index.m3u8')return reply(200,record.playlist,'application/vnd.apple.mpegurl');
+      const key=record.keys[Number(route[3])];if(!key)return reply(404,{error:'Unknown key'});
+      return {...reply(200,'','application/octet-stream'),body:new Uint8Array(key)};
+    }
     if (req.method === 'GET' && Object.prototype.hasOwnProperty.call(HG_ASSETS,path)) return reply(200,HG_ASSETS[path].body,HG_ASSETS[path].type);
     if (!path.startsWith('/api/')) return reply(404,{error:'Not found'});
     if (headers['x-hg-token'] !== HG_CONFIG.token) return reply(403,{error:'Invalid bridge token'});
@@ -20,6 +29,13 @@ async function handleHG(req, {app, store, send}) {
     if (req.method !== 'POST') return reply(405,{error:'POST required'});
     if (typeof req.body !== 'string' || req.body.length > 1048576) return reply(413,{error:'Request exceeds 1 MiB'});
     const input = JSON.parse(req.body);
+    if(path==='/api/playback'){
+      if(!/^[a-f0-9]{32}$/.test(input.id)||typeof input.playlist!=='string'||input.playlist.length>262144||!input.playlist.startsWith('#EXTM3U')||!Array.isArray(input.keys)||input.keys.length>32||!input.keys.every(k=>Array.isArray(k)&&k.length===16&&k.every(b=>Number.isInteger(b)&&b>=0&&b<=255)))throw Error('Invalid playback preparation');
+      const records=JSON.parse(store.read('hghub.playback')||'[]').filter(r=>r.expires>Date.now()&&r.id!==input.id).slice(-3);
+      records.push({id:input.id,playlist:input.playlist,keys:input.keys,expires:Date.now()+21600000});
+      if(!store.write(JSON.stringify(records),'hghub.playback'))throw Error('无法保存临时播放列表');
+      return reply(200,{url:'https://'+HG_CONFIG.host+'/media/'+input.id+'/index.m3u8'});
+    }
     if (path !== '/api/fetch') return reply(404,{error:'Unknown API'});
     function checkURL(url) {
       if (typeof url !== 'string' || url.length > 8192 || /[\s\\]/.test(url)) throw Error('Invalid URL');

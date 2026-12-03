@@ -22,6 +22,7 @@ function runHG(app) {
   return handleHG($request,{app,store,send}).then(response=>{
     if (qx) {
       const reason={200:'OK',400:'Bad Request',403:'Forbidden',404:'Not Found',405:'Method Not Allowed',413:'Content Too Large'}[response.status];
+      if(typeof response.body!=='string'){response.bodyBytes=response.body.buffer;delete response.body;}
       return $done({...response,status:`HTTP/1.1 ${response.status} ${reason}`});
     }
     return $done({response});

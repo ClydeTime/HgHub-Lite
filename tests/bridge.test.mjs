@@ -54,6 +54,12 @@ for(const variant of ['source','min']) for(const [app,baseFile] of Object.entrie
     assert.equal(status(await run('/',undefined,'other.example.com')),404);
     assert.equal(status(await run('/',undefined,config.host,'http')),404);
     assert.deepEqual(JSON.parse((await run('/api/status')).body),{app,version:'0.2.0',build:config.build});
+    const playbackId='a'.repeat(32),key=Array.from({length:16},(_,i)=>i*17);
+    assert.equal(status(await run('/api/playback',{id:playbackId,playlist:'#EXTM3U\n#EXT-X-ENDLIST',keys:[key]})),200);
+    assert.equal((await run('/media/'+playbackId+'/index.m3u8')).body,'#EXTM3U\n#EXT-X-ENDLIST');
+    const keyResponse=await run('/media/'+playbackId+'/key-0');
+    assert.deepEqual(Array.from(new Uint8Array(qx?keyResponse.bodyBytes:keyResponse.body)),key);
+    assert.equal(status(await run('/media/'+playbackId+'/key-9')),404);
     const saved={url:'https://api.example.com/manifest.json',name:'已刷新',lastChecked:100};
     const second={url:'https://other.example.com/manifest.json',name:'另一个订阅',lastChecked:25};
     const list=async()=>JSON.parse((await run('/api/subscriptions')).body).subscriptions;

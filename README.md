@@ -1,5 +1,7 @@
 # HGhub Proxy Lite
 
+**本项目由 [Minireel/HGhub](https://github.com/Minireel/HGhub) 演化而来，是针对 iPhone 代理软件的非官方适配，并非独创项目。** HPP 协议、插件机制和原始项目设计归属上游；本仓库围绕代理脚本运行环境重写页面、请求桥接和存储适配，不是上游官方客户端。
+
 把 HGhub 的 HPP 点播接口做成由 iPhone 代理软件托管的轻量网页。访问 `https://hghub_lite.com`，代理软件直接返回页面，并为插件提供 HTTPS API 请求桥接。没有运行中的电脑后端依赖。
 
 这是 **HPP 格式兼容子集的原型**，不是 HGhub 官方客户端、完整协议实现或全部插件兼容承诺。已经用原仓库 `examples/plugin-hello.js` 验证导入、设置、详情和 MP4 播放。
@@ -20,7 +22,7 @@
 ### Surge
 
 1. 复制表格中的 `HGhub.sgmodule` 链接，在 Surge 的「模块」中选择添加 URL，下载后启用。
-2. 开启脚本和 MITM，安装并信任 Surge 的 CA 证书。模块已包含入口域名映射、规则与 MITM 域名。
+2. 开启脚本和 MITM，安装并信任 Surge 的 CA 证书。模块已包含入口规则与 MITM 域名。
 3. 启动 Surge，等待远程脚本下载完成，按下方「打开片库」操作。
 
 ### Loon
@@ -32,24 +34,21 @@
 ### Quantumult X
 
 1. 在「重写」的资源列表添加 `HGhub.snippet` URL，启用该资源及重写、MitM。
-2. 安装并信任 Quantumult X 的 CA 证书。将以下条目合并到主配置对应区段，不覆盖已有配置；分流条目放在兜底规则前。
+2. 安装并信任 Quantumult X 的 CA 证书。将以下分流条目合并到主配置对应区段，放在兜底规则前。入口域名不要加入 DNS 排除列表。
 
 ```ini
-[dns]
-address=/hghub_lite.com/198.18.0.19
-
 [filter_local]
 host, hghub_lite.com, direct
 ```
 
 3. 保存配置并启动 Quantumult X，确认脚本下载完成，再打开片库。使用支持禁用自动 Cookie 和重定向的版本（至少 build 934）。
-4. 如果所用版本不加载远程脚本，将 [hghub-qx.js](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub-qx.js) 保存到 Quantumult X 的 `Scripts` 目录，把重写条目中的脚本 URL 改为 `hghub-qx.js`，加入本地重写。
+4. 如果所用版本不加载远程脚本，将 [hghub-qx.min.js](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub-qx.min.js) 保存到 Quantumult X 的 `Scripts` 目录，把重写条目中的脚本 URL 改为 `hghub-qx.min.js`，加入本地重写。
 
 ### Stash
 
 1. 在 Stash「覆写」中通过 URL 导入 `HGhub.stoverride`，启用并应用到当前配置。
 2. 在 HTTP / MITM 设置中安装并信任 Stash 的 CA 证书，启用对应功能。
-3. 重新加载配置，确认脚本资源下载成功，启动 Stash 后打开片库。覆写已包含域名映射、HTTP 引擎、MITM 和请求脚本。
+3. 重新加载配置，确认脚本资源下载成功，启动 Stash 后打开片库。覆写已包含 HTTP 引擎、MITM 和请求脚本。
 
 ### Egern
 
@@ -73,6 +72,19 @@ host, hghub_lite.com, direct
 - 更新时，在代理软件内刷新已安装的远程模块/插件/覆写和配套脚本，再重新加载 Safari 页面。本项目直接分发仓库中的文件，无需下载 Release。
 
 客户端版本不同，菜单名称可能略有差异。`hghub_lite.com` 是代理接管的本地入口，没有公网网站。该主机名包含下划线，部分客户端或 iOS 的 DNS、证书检查可能拒绝它；六款适配均未在 iPhone 真机验收。仅对模块指定的准确域名启用 MITM。
+
+### 虚拟入口与 DNS
+
+此项目不绑定任何固定服务器 IP。入口依靠代理软件接管 DNS / Fake IP 与 HTTPS 请求，脚本直接返回页面。**取消固定映射不等于可以绕过 DNS 接管**：如果入口被排除到真实 DNS、绕过代理，或脚本执行前发生解析失败，页面仍可能打不开。
+
+- Surge：入口不能命中 `always-real-ip` 或隧道绕过配置。
+- Loon：入口不能命中 `real-ip` 或隧道绕过配置。
+- Quantumult X：入口不能命中 `dns_exclusion_list`。
+- Stash：保留默认 Fake IP 接管，入口不能命中 `dns.fake-ip-filter`。
+- Egern：入口不能命中 `real_ip_domains` 或 `bypass_tunnel_proxy`。
+- Shadowrocket：入口需由当前配置的 VPN、DNS 与 HTTPS 解密接管，不要绕过该域名；具体入口行为仍需真机验证。
+
+依据：[Surge DNS](https://manual.nssurge.com/dns/advanced.html)、[Loon 通用配置](https://nsloon.app/docs/General/)、[Quantumult X 官方配置](https://github.com/crossutility/Quantumult-X/blob/master/sample.conf)、[Stash DNS](https://stash.wiki/features/dns-server)、[Egern 配置](https://egernapp.com/docs/configuration/example/)。这些文档支持上述接管机制；不代表本项目已完成六款软件的无固定 IP 真机验收。
 
 安装与配置参考：[Surge 模块](https://manual.nssurge.com/profile/module.html)、[Loon 插件](https://nsloon.app/docs/Plugin/)、[Quantumult X 官方示例](https://github.com/crossutility/Quantumult-X/blob/master/sample.conf)、[Stash 覆写](https://stash.wiki/configuration/override)、[Egern 模块](https://egernapp.com/zh-CN/docs/configuration/modules/)。Shadowrocket 步骤按其模块与 HTTPS 解密入口说明，未做真机菜单核验。
 
@@ -115,23 +127,38 @@ host, hghub_lite.com, direct
 
 网络桥关闭宿主自动 Cookie 和自动重定向；插件只能显式发送自己提供的 Cookie/Authorization。不支持自动登录会话。只有当前来源搜索，没有聚合搜索。
 
+## 源码与压缩脚本
+
+每种代理入口脚本同时提供两份文件。模块统一引用压缩版；可读版保留变量名、格式化代码和可逐行查看的内嵌脚本，方便审查。两者由同一份 `src/` 构建，功能相同。
+
+| 软件 | 可读源码 | 模块实际引用 |
+| --- | --- | --- |
+| Surge / Loon | [hghub.js](dist/hghub.js) | [hghub.min.js](dist/hghub.min.js) |
+| Quantumult X | [hghub-qx.js](dist/hghub-qx.js) | [hghub-qx.min.js](dist/hghub-qx.min.js) |
+| Stash | [hghub-stash.js](dist/hghub-stash.js) | [hghub-stash.min.js](dist/hghub-stash.min.js) |
+| Egern | [hghub-egern.js](dist/hghub-egern.js) | [hghub-egern.min.js](dist/hghub-egern.min.js) |
+| Shadowrocket | [hghub-shadowrocket.js](dist/hghub-shadowrocket.js) | [hghub-shadowrocket.min.js](dist/hghub-shadowrocket.min.js) |
+
+独立示例也提供 `demo.js` / `demo.min.js`。压缩由固定版本的 Terser 在构建时完成，内嵌的主程序、Worker、订阅工具及示例插件也会压缩；手机运行时不下载构建依赖。体积记录在 [build-info.json](dist/build-info.json)。
+
 ## 长期分发与修改域名
 
 把 `dist` 中的文件放在自己可控的静态 HTTPS 地址。发布之前构建时指定其最终目录：
 
 ```powershell
+npm ci
 node scripts/build.mjs --base-url https://YOUR-HOST.example/hg --host hghub_lite.com
 ```
 
 `YOUR-HOST.example` 是占位符，必须替换。本仓库发布构建使用 `https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist`。
 
-构建同时生成自定义域名对应的 Host 映射、MITM 域名、匹配规则和桥接校验。DNS 映射到 `198.18.0.19`，命中的请求由脚本直接返回，不依赖该地址有真实 Web 服务。
+构建同时生成自定义域名对应的 MITM 域名、匹配规则和桥接校验。配置不写入固定 IP、Host 或 DNS 地址映射；命中的请求由脚本直接返回，不需要真实 Web 服务器。
 
 各代理脚本内嵌 HTML、CSS、主程序、Worker 和示例源，无运行时 CDN 依赖。页面底部仍显示 `0.2.0`。构建生成的 token 用于限制外部网页调用桥接；它是随页面分发的请求标记，不是账户密码，也不能把可信插件环境变成安全沙箱。
 
 ## 故障定位
 
-- 页面完全打不开：确认模块脚本下载成功、MITM 已开且证书受信任、Host 映射生效，且此域名未被其他更早的重写抢先匹配。
+- 页面完全打不开：确认模块脚本下载成功、MITM 已开且证书受信任、代理的 Fake IP / DNS 接管有效，且此域名未被其他更早的重写抢先匹配。
 - 页面能开但桥接失败：检查右上角状态，重新加载页面以取得与当前脚本一致的 token。
 - 域名未授权：在插件页加入准确的 API/重定向域名，不使用 `*`。
 - 插件缺失能力：查表判断是否在本版范围；通用 HGhub 插件不保证可直接使用。

@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,readdir} from 'node:fs/promises';
+
+const dist=new URL('../dist/',import.meta.url);
+const entries={
+  'HGhub.sgmodule':'hghub.min.js',
+  'HGhub.plugin':'hghub.min.js',
+  'HGhub.snippet':'hghub-qx.min.js',
+  'HGhub.stoverride':'hghub-stash.min.js',
+  'HGhub.egern.yaml':'hghub-egern.min.js',
+  'HGhub.shadowrocket.sgmodule':'hghub-shadowrocket.min.js'
+};
+
+test('all six install files reference existing minified scripts and no fixed IP mapping',async()=>{
+  for(const [file,script] of Object.entries(entries)){
+    const config=await readFile(new URL(file,dist),'utf8');
+    assert.ok(config.includes(script),file);
+    assert.doesNotMatch(config,/\[Host\]|^\s*hosts:|\baddress=|198\.18\.0\.19/m,file);
+    assert.ok((await readFile(new URL(script,dist))).length>0);
+    assert.doesNotMatch(config,/\bhghub(?:-[\w]+)?\.js\b/,file);
+  }
+});
+
+test('every distributed JavaScript has a smaller minified pair and size metadata matches',async()=>{
+  const files=await readdir(dist),info=JSON.parse(await readFile(new URL('build-info.json',dist),'utf8'));
+  for(const file of files.filter(f=>f.endsWith('.js')&&!f.endsWith('.min.js'))){
+    const minFile=file.replace(/\.js$/,'.min.js');
+    const source=await readFile(new URL(file,dist)),compact=await readFile(new URL(minFile,dist));
+    assert.ok(compact.length<source.length,file);
+    if(file!=='demo.js'){
+      assert.ok(source.toString().split('\n').length>500,'source should be readable');
+      assert.deepEqual(info.artifacts[file],{sourceBytes:source.length,minFile,minBytes:compact.length});
+      assert.match(compact.toString(),/https:\/\/github\.com\/Minireel\/HGhub/);
+    }
+  }
+});

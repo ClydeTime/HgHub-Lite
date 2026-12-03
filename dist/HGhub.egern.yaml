@@ -1,8 +1,5 @@
 name: "HGhub Proxy Lite"
 description: "访问 https://hghub_lite.com；HPP 点播轻量适配。"
-dns:
-  hosts:
-    "hghub_lite.com": "198.18.0.19"
 rules:
   - domain:
       match: "hghub_lite.com"
@@ -14,7 +11,7 @@ scriptings:
   - http_request:
       name: hghub-lite
       match: "^https://hghub_lite\\.com(?::443)?/"
-      script_url: "https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub-egern.js"
+      script_url: "https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub-egern.min.js"
       body_required: true
       max_size: 1048576
       timeout: 25

@@ -1,8 +1,6 @@
 name: "HGhub Proxy Lite"
 desc: "访问 https://hghub_lite.com；HPP 点播轻量适配。"
 openUrl: "https://hghub_lite.com"
-hosts:
-  "hghub_lite.com": "198.18.0.19"
 rules:
   - DOMAIN,hghub_lite.com,DIRECT
 http:
@@ -19,5 +17,5 @@ http:
       timeout: 25
 script-providers:
   hghub-lite:
-    url: "https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub-stash.js"
+    url: "https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub-stash.min.js"
     interval: 86400

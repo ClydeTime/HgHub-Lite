@@ -18,11 +18,12 @@ test('Surge uses seconds; Loon milliseconds; redirect/cookie handling disabled',
 test('host updates reject wildcards and loopback literals',async()=>{for(const hosts of [['*'],['127.0.0.1'],['foo.local']])assert.equal((await request('/api/hosts',{body:{hosts}})).response.status,400);assert.equal((await request('/api/hosts',{body:{hosts:['api.example.com']}})).response.status,200);});
 test('unknown routes and methods do not fall through to network',async()=>{assert.equal((await request('/absent')).response.status,404);assert.equal((await request('/api/fetch')).response.status,405);});
 
-for(const [app,file] of Object.entries({
+for(const variant of ['source','min']) for(const [app,baseFile] of Object.entries({
   Surge:'hghub.js',Loon:'hghub.js',Shadowrocket:'hghub-shadowrocket.js',
   Stash:'hghub-stash.js','Quantumult X':'hghub-qx.js',Egern:'hghub-egern.js'
 })){
-  test(`${app} serves the page, persists the allowlist and bridges POST requests`,async()=>{
+  const file=variant==='min'?baseFile.replace('.js','.min.js'):baseFile;
+  test(`${app} (${variant}) serves the page, persists the allowlist and bridges POST requests`,async()=>{
     const script=file==='hghub.js'?source:await readFile(new URL('../dist/'+file,import.meta.url),'utf8');
     const egern=app==='Egern',qx=app==='Quantumult X',store=new Map(),calls=[];
     const execute=egern?(await import('data:text/javascript;base64,'+Buffer.from(script).toString('base64'))).default:null;

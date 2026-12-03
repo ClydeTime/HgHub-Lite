@@ -4,14 +4,14 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 const root=new URL('../dist/',import.meta.url),store=new Map(),port=Number(process.env.PORT||8787);
-const script=await readFile(new URL('hghub.js',root),'utf8');
-const host=JSON.parse(script.match(/const HG_CONFIG=(.+);/)[1]).host;
+const script=await readFile(new URL('hghub.min.js',root),'utf8');
+const {host}=JSON.parse(await readFile(new URL('build-info.json',root),'utf8'));
 const server=http.createServer(async(req,res)=>{
   if(req.url.startsWith('/download/')){
     const name=req.url.slice('/download/'.length);
-    if(!['hghub.js','HGhub.sgmodule','HGhub.plugin','demo.js'].includes(name)){res.writeHead(404);return res.end();}
+    if(!['hghub.js','hghub.min.js','HGhub.sgmodule','HGhub.plugin','demo.js','demo.min.js'].includes(name)){res.writeHead(404);return res.end();}
     let body=await readFile(new URL(name,root),'utf8');
-    if(name!=='hghub.js'&&name!=='demo.js')body=body.replace(/script-path=[^\s,]+/,()=>`script-path=http://${req.headers.host}/download/hghub.js`);
+    if(!name.endsWith('.js'))body=body.replace(/script-path=[^\s,]+/,()=>`script-path=http://${req.headers.host}/download/hghub.min.js`);
     res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8'});return res.end(body);
   }
   const chunks=[];for await(const c of req)chunks.push(c);

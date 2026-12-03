@@ -1,14 +1,11 @@
 #!name=HGhub Proxy Lite
 #!desc=访问 https://hghub_lite.com；HPP 点播轻量适配。
 
-[Host]
-hghub_lite.com = 198.18.0.19
-
 [Rule]
 DOMAIN,hghub_lite.com,DIRECT
 
 [Script]
-http-request ^https://hghub_lite\.com(?::443)?/ script-path=https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub.js, requires-body=true, timeout=25, tag=HGhub
+http-request ^https://hghub_lite\.com(?::443)?/ script-path=https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub.min.js, requires-body=true, timeout=25, tag=HGhub
 
 [Mitm]
 hostname = hghub_lite.com

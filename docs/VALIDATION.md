@@ -1,0 +1,60 @@
+# 验证记录
+
+## 0.2.0 订阅验收
+
+2026-12-03，桌面 Chromium 使用本地代理脚本模拟，联网导入用户提供的 [HGhub-Plugin 清单](https://gitea.com/WEP-56/HGhub-Plugin/raw/branch/main/manifest.json)。识别 8 条相对路径，全部下载并保存，无下载或元信息核对失败。订阅刷新重新读取 8 条，正确标记同版本；页面重载后插件仍在。390px 插件中心无横向溢出。
+
+| 插件 | 实测状态 |
+| --- | --- |
+| 创享影视、西瓜影视 | 初始化通过。分别授权 `ys.cxkjg.cn`、`www.kanmovie.com.cn` 后，两者均加载真实首页；未验收详情及播放。 |
+| 看剧AI | 保存，缺 `crypto.hmac`。 |
+| PPnix | 保存，缺 `html.parse`。 |
+| 片库、大片网、快看影院 | 保存，未支持 `endpoints` 初始化。 |
+| 黄果短剧 | 保存；插件声明 `mature`，此版未启用。 |
+
+0.2.0 自动测试 12 项：原有桥接测试 6 项，新增清单校验、相对 URL 与重定向目标、版本比较、身份核对和批量容错测试 6 项。iPhone、Surge、Loon 真机仍未验收。
+
+日期：2026-12-03。环境：Windows、Node.js 24.21、Playwright CLI、桌面 Chromium。没有连接 iPhone；没有声称已在真实 Surge/Loon 中执行。
+
+## 自动测试
+
+`npm test`：6 个测试全部通过。
+
+- 首页与 JS/CSS/Worker 资源直接返回，不发上游请求。
+- 错误 token、跨 origin 请求被拒绝。
+- HTTP、IP 字面量、伪装白名单域名、userinfo、反斜杠 URL 被拒绝。
+- Surge 使用秒、Loon 使用毫秒；禁止宿主自动 Cookie 与重定向。
+- 过滤传输层头；响应不泄漏 Set-Cookie。
+- 域名配置拒绝通配符及 `.local`，未知路由与方法不透传。
+
+这些测试使用模拟 `$request/$done/$httpClient`，证明脚本逻辑和参数，不证明代理软件内部行为。
+
+## 浏览器实测
+
+- 安装内置测试源，浏览首页，读取详情，选集和收藏。
+- MDN MP4 实际播放：首次观察 `currentTime=1.526862`、`duration=5.055`，无 media error。
+- 搜索 `Flower` 返回对应测试条目。
+- 通过文件选择器导入 HGhub 原始 `examples/plugin-hello.js`，首页出现「示例推荐」。
+- 从固定提交的 GitHub raw URL 导入同一个原始示例，成功更新已有插件。
+- 在原始示例设置中填写 HTTPS MP4，保存后选第一集：观察 `currentTime=2.171259`、`duration=5.055`，无 media error。
+- 页面刷新后插件仍在；来源可以切换。
+- 导入 `tests/hpp-network.fixture.js`：Worker 经 `hg.http.fetch`、页面 RPC、代理脚本模拟端读取真实 GitHub JSON，显示 `huangguo-client 0.0.6`；同一次调用验证 storage set/get/keys/delete 全部通过。
+- 390px 页面检查无横向溢出；播放截图保存在 `output/playwright/mobile-playback.png`。
+- 1440px、1024px、768px、390px 的详情页检查均无横向溢出。修复后的会话控制台没有 error/warning。
+
+本地模拟服务最初因 Node 未读取环境代理而无法解析 raw.githubusercontent.com，错误为 `getaddrinfo ENOENT`。添加 Node 官方 `--use-env-proxy` 启动参数后，真实远程导入成功；没有关闭 TLS 校验。
+
+Taste 检查器返回 `GATE: OFF (no build active)`，未获得 Taste 自动视觉门禁通过结论；当前为功能型播放器布局，已进行 Playwright 页面与实际截图检查。
+
+## 仍需 iPhone 验收
+
+- [ ] Surge 实际导入模块及脚本下载；Loon 实际导入插件及脚本下载。
+- [ ] 自定义 `.test` 域名 Host 映射与 HTTPS MITM。
+- [ ] Safari 模块 Worker、Blob 模块导入、localStorage。
+- [ ] 手机上的实际 API 请求与 MP4/HLS 播放。
+- [ ] 锁屏、后台恢复、切换网络、重新打开 Safari。
+- [ ] 关闭电脑安装服务后，已缓存模块可持续打开页面。
+
+建议使用近期 iOS/Safari；本版没有测得最低支持版本。Surge 的自动重定向/自动 Cookie 开关需 iOS 5.9.0+ 版本的 Surge，Loon 文档标注这两个开关分别在 build 660/662 后提供；以当前安装软件实际支持为准。
+
+尚未测试第三方影视插件。完整 HPP 兼容、媒体特殊头、DRM、解析器及分片变换均不在本次已通过结果中。

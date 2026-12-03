@@ -1,0 +1,7 @@
+node_modules/
+upstream/
+reference-*/
+.playwright-cli/
+output/
+.taste-skill/
+/release/

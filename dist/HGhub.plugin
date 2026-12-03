@@ -1,0 +1,11 @@
+#!name=HGhub Proxy Lite
+#!desc=访问 https://hghub.test；HPP 点播轻量适配。
+
+[Host]
+hghub.test = 198.18.0.19
+
+[Script]
+http-request ^https://hghub\.test(?::443)?/ script-path=hghub.js, requires-body=true, timeout=25, tag=HGhub
+
+[Mitm]
+hostname = hghub.test

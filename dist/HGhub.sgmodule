@@ -1,0 +1,11 @@
+#!name=HGhub Proxy Lite
+#!desc=访问 https://hghub.test；HPP 点播轻量适配。仅拦截自定义域名。
+
+[Host]
+hghub.test = 198.18.0.19
+
+[Script]
+hghub = type=http-request, pattern=^https://hghub\.test(?::443)?/, requires-body=true, max-size=1048576, timeout=25, script-path=hghub.js
+
+[MITM]
+hostname = %APPEND% hghub.test

@@ -1,10 +1,11 @@
+import {cryptoAPI,codecAPI,htmlAPI} from './host-apis.js';
 // A trusted-plugin compatibility worker, NOT the isolated HPP engine.
 let plugin, meta, settings, current, nextRPC=0;
 const pending=new Map();
 class PluginError extends Error {constructor(code,message){super(message);this.code=code;}}
 function rpc(op,args){return new Promise((resolve,reject)=>{const id=++nextRPC;pending.set(id,{resolve,reject});postMessage({rpc:id,op,args});});}
 const unsupported=name=>()=>{throw new PluginError('UNSUPPORTED',name+' 尚未移植');};
-const apiNames=['http.fetch','settings.get','settings.getAll','storage.get','storage.set','storage.delete','storage.clear','storage.keys'];
+const apiNames=[...Object.keys(cryptoAPI).map(k=>'crypto.'+k),...Object.keys(codecAPI).map(k=>'codec.'+k),'html.parse','endpoint.url','http.fetch','settings.get','settings.getAll','storage.get','storage.set','storage.delete','storage.clear','storage.keys'];
 self.onmessage=async ({data:m})=>{
   if(m.rpc){const p=pending.get(m.rpc);if(p){pending.delete(m.rpc);m.error?p.reject(new PluginError('NETWORK',m.error)):p.resolve(m.value);}return;}
   try{
@@ -20,17 +21,18 @@ self.onmessage=async ({data:m})=>{
       for(const r of meta.requires || [])if(r.type!=='api'||!apiNames.includes(r.name))throw Error('不支持必需能力：'+r.name);
       settings={};for(const s of meta.settings||[])settings[s.key]=s.default;
       Object.assign(settings,m.settings||{});
+      let endpoint=null;
       const hg={PluginError,env:{protocol:'1.0.0',app:{name:'HG Proxy Lite (partial HPP)',version:'0.2.0'},plugin:{id:meta.id,version:meta.version},platform:'ios',locale:'zh-CN',features:[],media:m.media},
         settings:{get:key=>settings[key],getAll:()=>({...settings})},
         storage:Object.fromEntries(['get','set','delete','clear','keys'].map(op=>[op,(...args)=>rpc('storage',{op,args})])),
-        endpoint:{current:null,url:unsupported('endpoints')},log:console,
-        crypto:new Proxy({}, {get:(_,key)=>unsupported('crypto.'+String(key))}),
-        codec:new Proxy({}, {get:(_,key)=>unsupported('codec.'+String(key))}),
-        html:{parse:unsupported('html.parse')},cookies:new Proxy({}, {get:(_,key)=>unsupported('cookies.'+String(key))}),webview:{open:unsupported('webview')},
+        endpoint:{get current(){return endpoint;},url:path=>{if(!endpoint)throw Error('没有可用线路');if(!/^\/(?!\/)/.test(path)||path.includes('\\'))throw Error('线路路径必须是同源绝对路径');const url=new URL(path,endpoint.url);if(url.origin!==endpoint.url)throw Error('线路路径跨域');return url.href;}},log:console,
+        crypto:cryptoAPI,
+        codec:codecAPI,
+        html:htmlAPI,cookies:new Proxy({}, {get:(_,key)=>unsupported('cookies.'+String(key))}),webview:{open:unsupported('webview')},
         http:{async fetch(request){
           if(request.responseType==='bytes'||(request.charset && !/^utf-?8$/i.test(request.charset)))throw Error('仅支持 UTF-8 text/json 请求');
           if(request.credentials && request.credentials!=='omit')throw Error('未移植自动 Cookie 罐，请使用 credentials: omit');
-          if(request.retry || request.cache)throw Error('未移植 HTTP 缓存/重试');
+          // Cache is optional; this host always fetches fresh responses.
           if(request.signal?.aborted)throw new PluginError('CANCELLED','请求已取消');
           const url=new URL(request.url);for(const [k,v] of Object.entries(request.query||{}))if(v!==undefined)url.searchParams.append(k,String(v));
           let body=request.body;const headers={...request.headers};
@@ -42,7 +44,7 @@ self.onmessage=async ({data:m})=>{
           }
           let target=url.href;const method=request.method||'GET';let requestHeaders=headers;
           for(let hop=0;hop<=5;hop++){
-            const result=await rpc('fetch',{url:target,method,headers:requestHeaders,body,timeoutMs:request.timeoutMs,maxBytes:request.maxBytes});
+            let result;const attempts=['GET','HEAD'].includes(method)?Math.min(2,Math.max(0,Number(request.retry)||0)):0;for(let attempt=0;;attempt++){try{result=await rpc('fetch',{url:target,method,headers:requestHeaders,body,timeoutMs:request.timeoutMs,maxBytes:request.maxBytes});if(result.status>=500&&attempt<attempts)continue;break;}catch(e){if(attempt>=attempts)throw e;}}
             if(request.signal?.aborted)throw new PluginError('CANCELLED','请求已取消');
             if([301,302,303,307,308].includes(result.status) && result.headers.location && request.redirect!=='manual' && ['GET','HEAD'].includes(method)){
               if(hop===5)throw Error('重定向超过 5 次');
@@ -58,9 +60,9 @@ self.onmessage=async ({data:m})=>{
       };
       plugin=await imported.default(hg);
       if(typeof plugin?.media?.getDetail!=='function'||typeof plugin?.media?.resolvePlayback!=='function')throw Error('缺少 media.getDetail / resolvePlayback');
-      if(plugin.endpoints)throw Error('暂不支持 endpoints 线路初始化');
+      let endpoints=[];if(plugin.endpoints){endpoints=await plugin.endpoints.list({refresh:false},{requestId:String(m.id),deadline:Date.now()+20000,signal:new AbortController().signal});if(!Array.isArray(endpoints)||!endpoints.length)throw Error('插件未提供可用线路');const ids=new Set();for(const e of endpoints){if(!e||typeof e.id!=='string'||!e.id||ids.has(e.id)||typeof e.url!=='string')throw Error('线路 ID / URL 无效或重复');ids.add(e.id);const u=new URL(e.url);if(u.protocol!=='https:'||u.origin!==e.url||u.username||u.password)throw Error('线路必须是 HTTPS origin');}endpoint=endpoints.find(e=>e.id===m.endpointId)||endpoints[0];plugin=await imported.default(hg);}
       const methods=[];for(const [space,obj] of Object.entries(plugin))if(obj && typeof obj==='object')for(const [name,fn] of Object.entries(obj))if(typeof fn==='function')methods.push(space+'.'+name);
-      value={meta,methods};
+      value={meta,methods,endpoints,endpointId:endpoint?.id};
     }else{
       const [space,name]=m.method.split('.');
       if(typeof plugin?.[space]?.[name]!=='function')throw Error('插件没有 '+m.method);

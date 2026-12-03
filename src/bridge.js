@@ -16,22 +16,17 @@ async function handleHG(req, {app, store, send}) {
     if (headers['x-hg-token'] !== HG_CONFIG.token) return reply(403,{error:'Invalid bridge token'});
     if (headers.origin && headers.origin !== 'https://' + HG_CONFIG.host) return reply(403,{error:'Origin denied'});
     if (path === '/api/subscriptions') return subscriptionStore(req,store,reply);
-    const storeKey = 'hghub-lite.allowed-hosts.v1';
-    const allowed = JSON.parse(store.read(storeKey) || '["raw.githubusercontent.com"]');
-    if (path === '/api/status' && req.method === 'GET') return reply(200,{app,version:HG_CONFIG.version,allowed});
+    if (path === '/api/status' && req.method === 'GET') return reply(200,{app,version:HG_CONFIG.version});
     if (req.method !== 'POST') return reply(405,{error:'POST required'});
     if (typeof req.body !== 'string' || req.body.length > 1048576) return reply(413,{error:'Request exceeds 1 MiB'});
     const input = JSON.parse(req.body);
-    if (path === '/api/hosts') {
-      if (!Array.isArray(input.hosts) || input.hosts.length > 100 || input.hosts.some(h => typeof h !== 'string' || !/^(?=.{1,253}$)[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(h) || /(?:^|\.)(?:localhost|local|test|internal)$/.test(h) || /^[\d.]+$/.test(h))) throw Error('请填写公网域名，一行一个；不支持 IP 或通配符');
-      if (!store.write(JSON.stringify(input.hosts),storeKey)) throw Error('保存域名失败');
-      return reply(200,{ok:true});
-    }
     if (path !== '/api/fetch') return reply(404,{error:'Unknown API'});
     function checkURL(url) {
       if (typeof url !== 'string' || url.length > 8192 || /[\s\\]/.test(url)) throw Error('Invalid URL');
       const m = /^https:\/\/([a-z0-9.-]+)(?::443)?(?:[/?#]|$)/i.exec(url);
-      if (!m || !allowed.includes(m[1].toLowerCase()) || /^[\d.]+$/.test(m[1])) throw Error('域名未授权或不是 HTTPS；请在插件页添加准确域名');
+      if (!m) throw Error('请求地址必须是无账号信息的 HTTPS 公网域名（端口 443）');
+      const host=m[1].toLowerCase();
+      if(!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(host)||/^[\d.]+$/.test(host)||/^(?:0x[\da-f]+|\d+)$/i.test(host.split('.').at(-1))||/(?:^|\.)(localhost|local|test|internal|lan|home|invalid)$/.test(host)||host===HG_CONFIG.host)throw Error('不支持 IP 字面量、内网名称或本地入口：'+host);
       return url;
     }
     const url = checkURL(input.url);

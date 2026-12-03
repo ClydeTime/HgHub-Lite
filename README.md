@@ -94,9 +94,15 @@ host, hghub_lite.com, direct
 
 订阅 URL、名称和上次读取时间保存在当前代理软件的脚本存储中，键名为 `hghub.sub`。清除 Safari 网站数据不会删除订阅。各代理软件的存储各自独立；换 App 需要重新导入。已安装插件、插件设置、收藏和续播记录仍存在 Safari 网站数据中。
 
-下载相对路径以重定向后的清单 URL 为准，下载后校验插件 ID 和版本。导入时会授权你输入的下载域名，以及你确认的所选插件下载域名；跨域重定向目标和内容 API 域名仍需在「允许请求的域名」中添加。
+下载相对路径以重定向后的清单 URL 为准，下载后校验插件 ID 和版本。确认信任并安装插件后，它可以通过桥接访问 HTTPS 公网域名，无需逐个填写 API、子域名或重定向域名。插件页提供「重新启用」按钮；支持多站点的插件会显示线路选择。
 
-已验证 [HGhub-Plugin 订阅](https://gitea.com/WEP-56/HGhub-Plugin/raw/branch/main/manifest.json)。导入后可在「允许请求的域名」中追加 `ys.cxkjg.cn`（创享影视）和 `www.kanmovie.com.cn`（西瓜影视）；两者的真实首页在桌面模拟环境中均已加载。其它六项的状态见 [验证记录](docs/VALIDATION.md)。
+已验证 [HGhub-Plugin 订阅](https://gitea.com/WEP-56/HGhub-Plugin/raw/branch/main/manifest.json)。8 项均可初始化；桌面模拟环境中，创享影视、西瓜影视、看剧AI、PPnix、片库、黄果短剧已加载真实首页。大片网请求超时，快看影院返回 HTTP 403；这些上游访问失败不等于宿主缺失接口。首页通过不代表播放通过，详见 [验证记录](docs/VALIDATION.md)。
+
+### 是否需要配置可用域名
+
+不需要手填域名白名单，也不需要购买或部署网站。`hghub_lite.com` 是页面的虚拟入口；插件访问的 API 站点则必须实际可达，两者用途不同。逐个填写域名不是代理请求接口的必备条件；本项目将信任边界放在安装插件时的确认上，避免遗漏 `www` 子域名、动态线路和重定向目标导致误拦截。
+
+桥接仍校验 token、请求来源、HTTPS、请求大小和超时，拒绝 IP 字面量、常见内网名称及本地入口。**安装的插件可以请求任意符合上述规则的公网域名**，因此只安装你信任的代码。这些检查不是完整沙箱，也不检查 DNS 最终是否解析到私有地址；不应据此运行不可信插件。
 
 原仓库的 `examples/plugin-hello.js` 可以作为文件导入；进入插件设置填写自己的 **HTTPS MP4 地址**，保存后从浏览页进入「示例短片」。示例本身没有内置电影资源。HGhub 上游也不提供默认内容源。
 
@@ -113,14 +119,18 @@ host, hghub_lite.com, direct
 | 设置 | text/password/switch/number/select；浏览器本地存储 |
 | 插件存储 | JSON 子集；get/set/delete/keys/clear、TTL；每插件约 1 MiB 字符计数限制，非 HPP 完整字节配额 |
 | 网络 | HTTPS；GET/HEAD/POST/PUT/PATCH/DELETE；文本/JSON；query、JSON/form body、显式请求头 |
-| 重定向 | 插件 API 的 GET/HEAD 手动跟随，最多 5 次；逐跳检查允许域名；跨 origin 去掉 Cookie/Authorization |
+| 重定向 | 插件 API 的 GET/HEAD 手动跟随，最多 5 次；逐跳检查 HTTPS 与主机名；跨 origin 去掉 Cookie/Authorization |
 | 收藏、续播 | 保存在当前 Safari 网站数据中；清除网站数据会丢失 |
 | MP4 | 无特殊请求头的 HTTPS progressive 流，浏览器原生播放 |
 | HLS | Safari 原生 HLS；只支持不需要额外媒体请求头/变换的流；尚未真机验收 |
-| 请求预算 | 代理单跳最多 15 秒；Worker 调用最多 20 秒，初始化 5 秒；超时终止 Worker |
+| 请求预算 | 代理单跳最多 15 秒；Worker 调用和初始化均最多 20 秒；超时终止 Worker |
 | 媒体防盗链头 | 暂不支持。带 `defaultHeaders` / `stream.headers` 的流会明确拒绝，不会假装设置成功 |
 | Rust 沙箱、QuickJS | 未移植；浏览器 Worker **不满足完整 HPP 安全隔离要求**，只运行可信插件 |
-| HTML 解析、同步加密/codec、Cookie 罐、网页登录、endpoints | 未移植；声明为 `requires` 时拒绝启用，调用缺失 API 时明确报错 |
+| 摘要 / HMAC / codec | 同步 MD5、SHA-1、SHA-256、SHA-512、HMAC；随机数、UUID、UTF-8、hex、base64、TextDecoder 字符集解码 |
+| HTML 解析 | htmlparser2 + CSS 选择器、`:has()` 与节点查询；不执行脚本或加载子资源。不是完整 HTML5 树构建及 HPP 节点生命周期实现 |
+| endpoints | 初始化线路列表，默认选择首项，保存选定线路；切换时重新创建插件 |
+| 请求 retry / cache | GET/HEAD 对网络错误和 5xx 最多重试 2 次；仍受总时限约束。cache 提示不缓存，返回实时响应 |
+| Cookie 罐、网页登录 | 未移植；显式要求缺失能力时拒绝，调用缺失接口时明确报错 |
 | 解析器、DASH、DRM、资源变换、字幕、直播/图文/评论、云片库、自动更新 | 未实现 |
 
 不会把视频字节装进 `$httpClient` 再逐片转发。视频仍由 Safari 经正常代理规则直接拉取，这避免了把大文件塞进短时脚本内存，但也意味着本版无法处理特殊媒体请求头。
@@ -139,7 +149,7 @@ host, hghub_lite.com, direct
 | Egern | [hghub-egern.js](dist/hghub-egern.js) | [hghub-egern.min.js](dist/hghub-egern.min.js) |
 | Shadowrocket | [hghub-shadowrocket.js](dist/hghub-shadowrocket.js) | [hghub-shadowrocket.min.js](dist/hghub-shadowrocket.min.js) |
 
-独立示例也提供 `demo.js` / `demo.min.js`。压缩由固定版本的 Terser 在构建时完成，内嵌的主程序、Worker、订阅工具及示例插件也会压缩；手机运行时不下载构建依赖。体积记录在 [build-info.json](dist/build-info.json)。
+独立示例也提供 `demo.js` / `demo.min.js`。压缩由固定版本的 Terser 在构建时完成，内嵌的主程序、Worker、订阅工具及示例插件也会压缩；手机运行时不下载构建依赖。体积记录在 [build-info.json](dist/build-info.json)。加密、HTML 和选择器依赖由 esbuild 打入 Worker；依赖许可证内嵌于分发脚本，并汇总于 [THIRD-PARTY-NOTICES.txt](docs/THIRD-PARTY-NOTICES.txt)。
 
 ## 长期分发与修改域名
 
@@ -160,7 +170,8 @@ node scripts/build.mjs --base-url https://YOUR-HOST.example/hg --host hghub_lite
 
 - 页面完全打不开：确认模块脚本下载成功、MITM 已开且证书受信任、代理的 Fake IP / DNS 接管有效，且此域名未被其他更早的重写抢先匹配。
 - 页面能开但桥接失败：检查右上角状态，重新加载页面以取得与当前脚本一致的 token。
-- 域名未授权：在插件页加入准确的 API/重定向域名，不使用 `*`。
+- 上游 HTTP 403 / 超时：检查代理网络和来源站点；有站点线路选项时可切换。页面不再要求手填域名。
+- 插件无法启用：点击该插件的「重新启用」重试，具体接口限制见支持范围。
 - 插件缺失能力：查表判断是否在本版范围；通用 HGhub 插件不保证可直接使用。
 - 详情正常但播放失败：先试内置 MDN MP4；检查 Safari 编码支持、媒体来源、网络规则以及是否需要 Referer/Cookie/加密变换。
 - 超时后来源不可用：重新选择来源重建 Worker。

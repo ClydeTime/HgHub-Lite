@@ -1,3 +1,4 @@
+import {build} from 'esbuild';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {minify} from 'terser';
 import {randomBytes} from 'node:crypto';
@@ -12,11 +13,26 @@ if(base && !/^https?:\/\//.test(base))throw Error('--base-url must be HTTP(S)');
 const {version}=JSON.parse(await readFile('package.json','utf8'));
 const config={host,version,token:randomBytes(24).toString('hex')};
 const assets={},minAssets={};
-const formatJS=async(code,module=true)=>(await minify(code,{module,compress:false,mangle:false,format:{beautify:true,indent_level:2,comments:'all'}})).code+'\n';
+let dependencyNotices='';
+const formatJS=async(code,module=true)=>(await minify(code,{module,compress:false,mangle:false,format:{beautify:true,indent_level:2,comments:'all'}})).code.replace(/[ \t]+$/gm,'')+'\n';
 const shrinkJS=async(code,module=true)=>(await minify(code,{module,ecma:2020,compress:{passes:2},mangle:true,format:{comments:/@license|@preserve/,inline_script:true}})).code+'\n';
 for(const [file,type] of [['index.html','text/html'],['style.css','text/css'],['app.js','text/javascript'],['worker.js','text/javascript'],['subscriptions.js','text/javascript'],['demo.js','text/javascript']]){
   let body=(await readFile('src/'+file,'utf8')).replace(/\r\n/g,'\n');
   if(file==='app.js')body=body.replace('__HG_TOKEN__',JSON.stringify(config.token));
+  if(file==='worker.js'){
+    const bundled=await build({entryPoints:['src/worker.js'],bundle:true,write:false,metafile:true,format:'esm',platform:'browser',target:'es2020',legalComments:'inline'});
+    body=bundled.outputFiles[0].text;
+    const packages=[...new Set(Object.keys(bundled.metafile.inputs).map(path=>path.match(/^node_modules\/(?:@[^/]+\/)?[^/]+/)?.[0]).filter(Boolean))].sort();
+    const notices=[];
+    for(const path of packages){
+      const pkg=JSON.parse(await readFile(path+'/package.json','utf8'));
+      let license;for(const file of ['LICENSE','LICENSE.md','LICENSE.txt']){try{license=await readFile(path+'/'+file,'utf8');break;}catch(e){if(e.code!=='ENOENT')throw e;}}
+      if(!license)throw Error('Missing bundled dependency license: '+pkg.name);
+      notices.push(`${pkg.name} ${pkg.version}\n${license.trim().replace(/\r\n/g,'\n').replace(/[ \t]+$/gm,'')}`);
+    }
+    dependencyNotices=notices.join('\n\n-----\n\n')+'\n';
+    await writeFile('docs/THIRD-PARTY-NOTICES.txt',dependencyNotices);
+  }
   const js=file.endsWith('.js');
   assets['/'+file]={body:js?await formatJS(body):body,type:type+'; charset=utf-8'};
   minAssets['/'+file]={body:js?await shrinkJS(body):body,type:type+'; charset=utf-8'};
@@ -24,7 +40,7 @@ for(const [file,type] of [['index.html','text/html'],['style.css','text/css'],['
 // Template strings keep embedded source readable without eval or runtime decoding.
 const literal=text=>'`'+text.replace(/\\/g,'\\\\').replace(/`/g,'\\`').replace(/\$\{/g,'\\${')+'`';
 const assetSource='{\n'+Object.entries(assets).map(([path,{type,body}])=>'  '+JSON.stringify(path)+': {\n    type: '+JSON.stringify(type)+',\n    body: '+literal(body)+'\n  }').join(',\n')+'\n}';
-const banner='/*! HGhub Lite — evolved from https://github.com/Minireel/HGhub; see README.md and docs/HGhub-LICENSE.txt. */\n';
+const banner='/*! HGhub Lite — evolved from https://github.com/Minireel/HGhub; see README.md and docs/HGhub-LICENSE.txt. */\n'+'/*! Bundled dependency licenses:\n'+dependencyNotices.replace(/\*\//g,'* /')+'*/\n';
 const configLine='const HG_CONFIG='+JSON.stringify(config)+';\n';
 const alias='\nHG_ASSETS["/"] = HG_ASSETS["/index.html"];\n';
 const bridge=await readFile('src/bridge.js','utf8');

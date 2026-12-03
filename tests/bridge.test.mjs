@@ -13,9 +13,8 @@ function request(path,{body,headers={},loon=false,upstream}={}){
 }
 test('embedded page and assets are returned without upstream traffic',async()=>{for(const p of ['/','/app.js','/worker.js','/style.css']){const r=await request(p);assert.equal(r.response.status,200);assert.equal(r.calls,0);assert.ok(r.response.body.length>100);}});
 test('token and origin block cross-origin bridge access',async()=>{for(const headers of [{'X-HG-Token':'bad'},{Origin:'https://evil.example'}]){const r=await request('/api/fetch',{body:{url:'https://raw.githubusercontent.com/a'},headers});assert.equal(r.response.status,403);assert.equal(r.calls,0);}});
-test('rejects HTTP, private addresses, credentials, deceptive hosts',async()=>{for(const url of ['http://raw.githubusercontent.com/a','https://127.0.0.1','https://raw.githubusercontent.com.evil.example/a','https://raw.githubusercontent.com@evil.example/a','https://raw.githubusercontent.com\\@evil.example/a']){const r=await request('/api/fetch',{body:{url}});assert.equal(r.response.status,400,url);assert.equal(r.calls,0);}});
+test('rejects HTTP, private addresses, credentials, deceptive hosts',async()=>{for(const url of ['http://raw.githubusercontent.com/a','https://127.0.0.1','https://[::1]/','https://0x7f000001/','https://2130706433/','https://printer.local/','https://name.internal/','https://hghub_lite.com/','https://raw.githubusercontent.com@evil.example/a','https://raw.githubusercontent.com\\@evil.example/a']){const r=await request('/api/fetch',{body:{url}});assert.equal(r.response.status,400,url);assert.equal(r.calls,0);}});
 test('Surge uses seconds; Loon milliseconds; redirect/cookie handling disabled',async()=>{for(const loon of [false,true]){const r=await request('/api/fetch',{loon,body:{url:'https://raw.githubusercontent.com/a',timeoutMs:3000,headers:{Host:'evil','Content-Length':'1',Referer:'https://example.com'}},upstream:o=>{assert.equal(o.timeout,loon?3000:3);assert.equal(o['auto-redirect'],false);assert.equal(o['auto-cookie'],false);assert.equal(o.headers.Host,undefined);assert.equal(o.headers.Referer,'https://example.com');}});const data=JSON.parse(r.response.body);assert.equal(data.status,302);assert.equal(data.headers.location,'https://blocked.example/');assert.equal(data.headers['set-cookie'],undefined);}});
-test('host updates reject wildcards and loopback literals',async()=>{for(const hosts of [['*'],['127.0.0.1'],['foo.local']])assert.equal((await request('/api/hosts',{body:{hosts}})).response.status,400);assert.equal((await request('/api/hosts',{body:{hosts:['api.example.com']}})).response.status,200);});
 test('unknown routes and methods do not fall through to network',async()=>{assert.equal((await request('/absent')).response.status,404);assert.equal((await request('/api/fetch')).response.status,405);});
 
 for(const variant of ['source','min']) for(const [app,baseFile] of Object.entries({
@@ -23,7 +22,7 @@ for(const variant of ['source','min']) for(const [app,baseFile] of Object.entrie
   Stash:'hghub-stash.js','Quantumult X':'hghub-qx.js',Egern:'hghub-egern.js'
 })){
   const file=variant==='min'?baseFile.replace('.js','.min.js'):baseFile;
-  test(`${app} (${variant}) serves the page, persists the allowlist and bridges POST requests`,async()=>{
+  test(`${app} (${variant}) serves the page, allows public domains and bridges POST requests`,async()=>{
     const script=file==='hghub.js'?source:await readFile(new URL('../dist/'+file,import.meta.url),'utf8');
     const egern=app==='Egern',qx=app==='Quantumult X',store=new Map(),calls=[];
     const execute=egern?(await import('data:text/javascript;base64,'+Buffer.from(script).toString('base64'))).default:null;
@@ -54,8 +53,7 @@ for(const variant of ['source','min']) for(const [app,baseFile] of Object.entrie
     assert.equal(status(await run('/')),200);
     assert.equal(status(await run('/',undefined,'other.example.com')),404);
     assert.equal(status(await run('/',undefined,config.host,'http')),404);
-    assert.equal(status(await run('/api/hosts',{hosts:['api.example.com']})),200);
-    assert.deepEqual(JSON.parse((await run('/api/status')).body),{app,version:'0.2.0',allowed:['api.example.com']});
+    assert.deepEqual(JSON.parse((await run('/api/status')).body),{app,version:'0.2.0'});
     const saved={url:'https://api.example.com/manifest.json',name:'已刷新',lastChecked:100};
     const second={url:'https://other.example.com/manifest.json',name:'另一个订阅',lastChecked:25};
     const list=async()=>JSON.parse((await run('/api/subscriptions')).body).subscriptions;
@@ -67,7 +65,7 @@ for(const variant of ['source','min']) for(const [app,baseFile] of Object.entrie
     assert.equal(status(await run('/api/subscriptions',{action:'save',subscription:{...saved,url:'https://name:pass@api.example.com/manifest.json'}})),400);
     assert.equal(status(await run('/api/subscriptions',{action:'remove',url:second.url})),200);
     assert.deepEqual(await list(),[saved]);
-    assert.equal(status(await run('/api/fetch',{url:'https://denied.example/'})),400);
+    assert.equal(status(await run('/api/fetch',{url:'https://127.0.0.1/'})),400);
     const request={url:'https://api.example.com/post',method:'POST',body:'payload',timeoutMs:3500};
     const reply=await run('/api/fetch',request);
     assert.equal(status(reply),200);

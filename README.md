@@ -6,6 +6,15 @@
 
 ## 立即安装到手机
 
+在 iPhone 上按所用代理软件选择一个 URL 导入：
+
+- Surge：[HGhub.sgmodule](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/HGhub.sgmodule)
+- Loon：[HGhub.plugin](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/HGhub.plugin)
+
+启用模块或插件、脚本和 MITM，在 iOS 中信任所用代理软件的证书，等待脚本下载完成，然后在 Safari 打开 **`https://hghub.test`**。使用 GitHub 安装不需要启动电脑服务。
+
+### 局域网安装与测试
+
 电脑需要 Node.js 24+。在 PowerShell 运行：
 
 ```powershell
@@ -22,7 +31,7 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1
 
 Windows 防火墙若拦截，需允许 Node 在你信任的专用网络接受 8787 端口连接。本项目没有修改防火墙。局域网分发没有 TLS，仅用于你信任的网络；长期分发使用下面的 HTTPS 方式。
 
-当前 `dist/*.sgmodule` / `*.plugin` 的默认 `script-path=hghub.js` 是**本地脚本引用**，不是可分享的远程地址。直接导入这些文件时，需要同时把 `dist/hghub.js` 导入代理软件的本地脚本目录；推荐使用上述 `/download/` 地址，它会自动写入正确的局域网脚本 URL。
+`npm run build` 默认生成 `script-path=hghub.js` 的本地版本。直接导入该版本时，需要同时把 `dist/hghub.js` 导入代理软件的本地脚本目录。上述 `/download/` 地址会自动写入当前局域网脚本 URL。
 
 ## 导入自己的内容源
 
@@ -69,7 +78,7 @@ Windows 防火墙若拦截，需允许 Node 在你信任的专用网络接受 87
 node scripts/build.mjs --base-url https://YOUR-HOST.example/hg --host hghub.test
 ```
 
-`YOUR-HOST.example` 是占位符，必须替换。若使用自己的 GitHub 仓库，可填写真实的 raw 文件目录；此任务没有向你的 GitHub 发布任何内容。
+`YOUR-HOST.example` 是占位符，必须替换。本仓库发布构建使用 `https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist`。
 
 构建同时生成自定义域名对应的 Host 映射、MITM 域名、匹配规则和桥接校验。域名变更会改变 Safari localStorage 的来源，旧收藏和插件不会自动迁移。`.test` 是本地用途入口；DNS 映射到 `198.18.0.19`，命中的请求由脚本直接返回，不依赖该地址有真实 Web 服务。
 

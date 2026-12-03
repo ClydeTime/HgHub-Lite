@@ -11,7 +11,7 @@ const server=http.createServer(async(req,res)=>{
     const name=req.url.slice('/download/'.length);
     if(!['hghub.js','HGhub.sgmodule','HGhub.plugin','demo.js'].includes(name)){res.writeHead(404);return res.end();}
     let body=await readFile(new URL(name,root),'utf8');
-    if(name!=='hghub.js'&&name!=='demo.js')body=body.replace('script-path=hghub.js','script-path=http://'+req.headers.host+'/download/hghub.js');
+    if(name!=='hghub.js'&&name!=='demo.js')body=body.replace(/script-path=[^\s,]+/,()=>`script-path=http://${req.headers.host}/download/hghub.js`);
     res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8'});return res.end(body);
   }
   const chunks=[];for await(const c of req)chunks.push(c);

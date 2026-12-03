@@ -1,0 +1,5 @@
+# HGhub Proxy Lite
+# Quantumult X: add address=/hghub_lite.com/198.18.0.19 in [dns] if DNS needs a local mapping.
+# In that case also add host, hghub_lite.com, direct near the top of [filter_local].
+hostname = hghub_lite.com
+^https://hghub_lite\.com(?::443)?/ url script-analyze-echo-response https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub-qx.js

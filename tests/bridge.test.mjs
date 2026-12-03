@@ -17,3 +17,68 @@ test('rejects HTTP, private addresses, credentials, deceptive hosts',async()=>{f
 test('Surge uses seconds; Loon milliseconds; redirect/cookie handling disabled',async()=>{for(const loon of [false,true]){const r=await request('/api/fetch',{loon,body:{url:'https://raw.githubusercontent.com/a',timeoutMs:3000,headers:{Host:'evil','Content-Length':'1',Referer:'https://example.com'}},upstream:o=>{assert.equal(o.timeout,loon?3000:3);assert.equal(o['auto-redirect'],false);assert.equal(o['auto-cookie'],false);assert.equal(o.headers.Host,undefined);assert.equal(o.headers.Referer,'https://example.com');}});const data=JSON.parse(r.response.body);assert.equal(data.status,302);assert.equal(data.headers.location,'https://blocked.example/');assert.equal(data.headers['set-cookie'],undefined);}});
 test('host updates reject wildcards and loopback literals',async()=>{for(const hosts of [['*'],['127.0.0.1'],['foo.local']])assert.equal((await request('/api/hosts',{body:{hosts}})).response.status,400);assert.equal((await request('/api/hosts',{body:{hosts:['api.example.com']}})).response.status,200);});
 test('unknown routes and methods do not fall through to network',async()=>{assert.equal((await request('/absent')).response.status,404);assert.equal((await request('/api/fetch')).response.status,405);});
+
+for(const [app,file] of Object.entries({
+  Surge:'hghub.js',Loon:'hghub.js',Shadowrocket:'hghub-shadowrocket.js',
+  Stash:'hghub-stash.js','Quantumult X':'hghub-qx.js',Egern:'hghub-egern.js'
+})){
+  test(`${app} serves the page, persists the allowlist and bridges POST requests`,async()=>{
+    const script=file==='hghub.js'?source:await readFile(new URL('../dist/'+file,import.meta.url),'utf8');
+    const egern=app==='Egern',qx=app==='Quantumult X',store=new Map(),calls=[];
+    const execute=egern?(await import('data:text/javascript;base64,'+Buffer.from(script).toString('base64'))).default:null;
+    const plainHeaders={Location:'/next','Set-Cookie':'discard=test','X-Upstream':'yes'};
+    const read=key=>store.get(key)??null,write=(value,key)=>{store.set(key,value);return true;};
+    const run=async(path,body,origin=config.host,protocol='https')=>{
+      const req={url:`${protocol}://${origin}${path}`,method:body===undefined?'GET':'POST',
+        headers:{Origin:`https://${origin}`,'X-HG-Token':config.token},body:JSON.stringify(body)};
+      if(egern){
+        return execute({request:{...req,headers:new Headers(req.headers),text:async()=>req.body},
+          storage:{get:read,set:(key,value)=>write(value,key)},respond:value=>value,
+          http:{post:async(url,options)=>{calls.push({url,...options});return new Response('ok',{status:302,headers:plainHeaders});}}});
+      }
+      return new Promise(resolve=>{
+        const ctx={$request:req,setTimeout,clearTimeout,$done:out=>resolve(qx?out:out.response)};
+        if(qx){
+          ctx.$prefs={valueForKey:read,setValueForKey:write};
+          ctx.$task={fetch:async options=>{calls.push(options);return {statusCode:302,headers:plainHeaders,body:'ok'};}};
+        }else{
+          ctx.$persistentStore={read,write};
+          ctx.$httpClient={post:(options,done)=>{calls.push(options);done(null,{status:302,headers:plainHeaders},'ok');}};
+        }
+        if(app==='Loon')ctx.$loon={};
+        vm.runInNewContext(script,ctx);
+      });
+    };
+    const status=res=>qx?Number(res.status.split(' ')[1]):res.status;
+    assert.equal(status(await run('/')),200);
+    assert.equal(status(await run('/',undefined,'hghub.test')),404);
+    assert.equal(status(await run('/',undefined,config.host,'http')),404);
+    assert.equal(status(await run('/api/hosts',{hosts:['api.example.com']})),200);
+    assert.deepEqual(JSON.parse((await run('/api/status')).body),{app,version:'0.2.0',allowed:['api.example.com']});
+    assert.equal(status(await run('/api/fetch',{url:'https://denied.example/'})),400);
+    const request={url:'https://api.example.com/post',method:'POST',body:'payload',timeoutMs:3500};
+    const reply=await run('/api/fetch',request);
+    assert.equal(status(reply),200);
+    const {headers,...result}=JSON.parse(reply.body);
+    assert.deepEqual(result,{status:302,data:'ok',url:request.url,fromCache:false,setCookies:[]});
+    assert.equal(headers.location,'/next');
+    assert.equal(headers['x-upstream'],'yes');
+    assert.equal(headers['set-cookie'],undefined);
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].url,request.url);
+    assert.equal(calls[0].body,request.body);
+    if(qx) {
+      assert.equal(calls[0].method,'POST');
+      assert.equal(calls[0].opts.redirection,false);
+      assert.equal(calls[0].opts['auto-cookie'],false);
+    }else if(egern){
+      assert.equal(calls[0].timeout,3500);
+      assert.equal(calls[0].credentials,'omit');
+      assert.equal(calls[0].redirect,'manual');
+    }else{
+      assert.equal(calls[0].timeout,app==='Loon'?3500:3.5);
+      assert.equal(calls[0]['auto-cookie'],false);
+      assert.equal(calls[0]['auto-redirect'],false);
+    }
+  });
+}

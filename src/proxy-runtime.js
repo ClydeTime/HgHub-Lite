@@ -1,0 +1,29 @@
+/* Request-script adapters for Surge, Loon, Shadowrocket, Stash and Quantumult X. */
+function callbackTransport(isLoon) {
+  return ({url,method,headers,body,timeoutMs}) => new Promise((resolve,reject)=>{
+    $httpClient[method]({url,headers,body,timeout:isLoon?timeoutMs:timeoutMs/1000,
+      'auto-redirect':false,'auto-cookie':false},(error,res,data)=>{
+      if (error || !res) return reject(Error(String(error || 'No upstream response')));
+      resolve({status:res.status || res.statusCode,headers:res.headers,body:data,url:res.url});
+    });
+  });
+}
+
+function runHG(app) {
+  const qx=app==='Quantumult X';
+  const store=qx?{read:key=>$prefs.valueForKey(key),write:(value,key)=>{
+    $prefs.setValueForKey(value,key);
+    return $prefs.valueForKey(key)===value;
+  }}:$persistentStore;
+  const send=qx?async ({url,method,headers,body})=>{
+    const res=await $task.fetch({url,method:method.toUpperCase(),headers,body,opts:{redirection:false,'auto-cookie':false}});
+    return {status:res.statusCode,headers:res.headers,body:res.body,url:res.url};
+  }:callbackTransport(app==='Loon');
+  return handleHG($request,{app,store,send}).then(response=>{
+    if (qx) {
+      const reason={200:'OK',400:'Bad Request',403:'Forbidden',404:'Not Found',405:'Method Not Allowed',413:'Content Too Large'}[response.status];
+      return $done({...response,status:`HTTP/1.1 ${response.status} ${reason}`});
+    }
+    return $done({response});
+  });
+}

@@ -1,6 +1,6 @@
 {
   "version": "0.2.0",
-  "host": "hghub.test",
+  "host": "hghub_lite.com",
   "remoteScripts": true,
-  "scriptBytes": 43847
+  "scriptBytes": 45219
 }

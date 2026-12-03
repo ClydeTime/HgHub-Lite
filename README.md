@@ -1,6 +1,6 @@
 # HGhub Proxy Lite
 
-把 HGhub 的 HPP 点播接口做成可由 Surge / Loon 托管的轻量网页。访问 `https://hghub.test`，代理软件直接返回页面，并为插件提供 HTTPS API 请求桥接。没有运行中的电脑后端依赖；电脑只用于构建、预览和首次分发安装文件。
+把 HGhub 的 HPP 点播接口做成由 iPhone 代理软件托管的轻量网页。访问 `https://hghub_lite.com`，代理软件直接返回页面，并为插件提供 HTTPS API 请求桥接。没有运行中的电脑后端依赖。
 
 这是 **HPP 格式兼容子集的原型**，不是 HGhub 官方客户端、完整协议实现或全部插件兼容承诺。已经用原仓库 `examples/plugin-hello.js` 验证导入、设置、详情和 MP4 播放。
 
@@ -8,10 +8,30 @@
 
 在 iPhone 上按所用代理软件选择一个 URL 导入：
 
-- Surge：[HGhub.sgmodule](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/HGhub.sgmodule)
-- Loon：[HGhub.plugin](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/HGhub.plugin)
+| 软件 | 导入文件 | 安装位置 |
+| --- | --- | --- |
+| Surge | [HGhub.sgmodule](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/HGhub.sgmodule) | 模块 |
+| Loon | [HGhub.plugin](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/HGhub.plugin) | 插件 |
+| Quantumult X | [HGhub.snippet](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/HGhub.snippet) | 重写资源 |
+| Stash | [HGhub.stoverride](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/HGhub.stoverride) | 覆写 |
+| Egern | [HGhub.egern.yaml](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/HGhub.egern.yaml) | 模块 |
+| Shadowrocket | [HGhub.shadowrocket.sgmodule](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/HGhub.shadowrocket.sgmodule) | 模块 |
 
-启用模块或插件、脚本和 MITM，在 iOS 中信任所用代理软件的证书，等待脚本下载完成，然后在 Safari 打开 **`https://hghub.test`**。使用 GitHub 安装不需要启动电脑服务。
+启用导入项、脚本和 MITM，在 iOS 中信任所用代理软件的证书，等待脚本下载完成，然后在 Safari 地址栏输入 **`https://hghub_lite.com/`**。页面右上角会显示接管请求的代理软件。使用 GitHub 安装不需要启动电脑服务。
+
+`hghub_lite.com` 是代理接管的本地入口，没有公网网站。主机名包含下划线，部分客户端或 iOS 的 DNS、证书检查可能拒绝它；目前六款适配均未在 iPhone 真机验收。遇到证书或解析报错时，自建版本可用 `--host hghub-lite.test` 生成标准主机名的全套配置。只对配置中的准确域名启用 MITM。
+
+Quantumult X 的重写资源不带主配置的 DNS/分流段。把以下条目合并到已有区段；在 `[filter_local]` 中放在兜底规则之前。使用支持关闭重定向和自动 Cookie 的版本（至少 build 934）。如果客户端不加载远程脚本，保存 [hghub-qx.js](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub-qx.js) 到 Quantumult X 的 `Scripts` 目录，把重写里的脚本地址改成 `hghub-qx.js`，作为本地重写使用。
+
+```ini
+[dns]
+address=/hghub_lite.com/198.18.0.19
+
+[filter_local]
+host, hghub_lite.com, direct
+```
+
+升级时刷新模块和脚本；旧入口 `hghub.test` 的浏览器数据留在原域名。需要查看旧数据时，可以临时使用旧构建的 [Surge 模块](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/3abc629e8fa2b2f987c793bc37ae7ccd848a759a/dist/HGhub.sgmodule) 或 [Loon 插件](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/3abc629e8fa2b2f987c793bc37ae7ccd848a759a/dist/HGhub.plugin)，并将其 `script-path` 也指向旧提交的 [hghub.js](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/3abc629e8fa2b2f987c793bc37ae7ccd848a759a/dist/hghub.js)。
 
 ### 局域网安装与测试
 
@@ -24,8 +44,8 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1
 
 1. iPhone 与电脑连接同一个局域网。窗口会列出各网卡的安装地址，选实际 Wi-Fi 网卡地址，不选 VMware、VPN 或虚拟网卡。
 2. 在 **Surge 的模块管理中添加 URL**，使用 `http://电脑局域网IP:8787/download/HGhub.sgmodule`；或在 **Loon 的插件管理中添加 URL**，使用 `http://电脑局域网IP:8787/download/HGhub.plugin`。只安装当前使用的软件对应文件。
-3. 启用模块/插件、脚本及 MITM。按该代理软件的流程安装证书，并在 iOS「设置 → 通用 → 关于本机 → 证书信任设置」信任对应证书。只为 `hghub.test` 增加 MITM，不需要全站解密。
-4. 等待 `hghub.js` 下载成功。在 Safari 输入完整地址 **`https://hghub.test`**。代理须正在接管 Safari 流量。不要使用搜索框搜索域名，也不要改成 HTTP。
+3. 启用模块/插件、脚本及 MITM。按该代理软件的流程安装证书，并在 iOS「设置 → 通用 → 关于本机 → 证书信任设置」信任对应证书。只为 `hghub_lite.com` 增加 MITM，不需要全站解密。
+4. 等待 `hghub.js` 下载成功。在 Safari 输入完整地址 **`https://hghub_lite.com/`**。代理须正在接管 Safari 流量。
 5. 页面右上角显示 `Surge · 已连接` 或 `Loon · 已连接` 后，打开插件页，点击 **安装公开测试片源**。测试源包含 MDN MP4 和 Apple HLS；前者先验证基础闭环。
 6. 安装下载完成后可关闭电脑安装服务。重新下载安装或更新时，再运行 `start.ps1`。如果代理软件清除了远程脚本缓存，需重新提供下载服务。
 
@@ -36,6 +56,8 @@ Windows 防火墙若拦截，需允许 Node 在你信任的专用网络接受 87
 ## 导入自己的内容源
 
 支持单个 HPP `.js` 文件、粘贴代码及 HTTPS 网址。网址会按内容识别插件或 `manifest.json` 清单。输入订阅 URL，点击「从网址导入」，勾选条目并点击「导入所选插件」。也可以只保存订阅；「刷新订阅」重新读取清单并标记新插件、更新和旧版本，不会自动安装。新增和较新版本默认勾选，同版本可手动重装。
+
+订阅 URL、名称和上次读取时间保存在 Safari 网站数据的 `localStorage`（`hg.subscriptions`）。刷新时重新请求清单。已安装插件及其设置另存于 `hg.plugins`。清除该网站数据或更换域名会让原记录不可见。代理软件的脚本存储只用于允许请求的域名；不存订阅。
 
 下载相对路径以重定向后的清单 URL 为准，下载后校验插件 ID 和版本。导入时会授权你输入的下载域名，以及你确认的所选插件下载域名；跨域重定向目标和内容 API 域名仍需在「允许请求的域名」中添加。
 
@@ -75,14 +97,14 @@ Windows 防火墙若拦截，需允许 Node 在你信任的专用网络接受 87
 把 `dist` 中的文件放在自己可控的静态 HTTPS 地址。发布之前构建时指定其最终目录：
 
 ```powershell
-node scripts/build.mjs --base-url https://YOUR-HOST.example/hg --host hghub.test
+node scripts/build.mjs --base-url https://YOUR-HOST.example/hg --host hghub_lite.com
 ```
 
 `YOUR-HOST.example` 是占位符，必须替换。本仓库发布构建使用 `https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist`。
 
-构建同时生成自定义域名对应的 Host 映射、MITM 域名、匹配规则和桥接校验。域名变更会改变 Safari localStorage 的来源，旧收藏和插件不会自动迁移。`.test` 是本地用途入口；DNS 映射到 `198.18.0.19`，命中的请求由脚本直接返回，不依赖该地址有真实 Web 服务。
+构建同时生成自定义域名对应的 Host 映射、MITM 域名、匹配规则和桥接校验。DNS 映射到 `198.18.0.19`，命中的请求由脚本直接返回，不依赖该地址有真实 Web 服务。
 
-`hghub.js` 内嵌 HTML、CSS、主程序、Worker 和示例源，无运行时 CDN 依赖。旧版请在 Surge/Loon 刷新模块和脚本，再重新加载 `https://hghub.test`；页面底部应显示 `0.2.0`。构建生成的 token 用于限制外部网页调用桥接；它是随页面分发的请求标记，不是账户密码，也不能把可信插件环境变成安全沙箱。
+各代理脚本内嵌 HTML、CSS、主程序、Worker 和示例源，无运行时 CDN 依赖。页面底部仍显示 `0.2.0`。构建生成的 token 用于限制外部网页调用桥接；它是随页面分发的请求标记，不是账户密码，也不能把可信插件环境变成安全沙箱。
 
 ## 开发与检查
 
@@ -94,10 +116,10 @@ npm run dev
 
 无 npm 依赖，无需 `npm install`。浏览器预览地址为 `http://localhost:8787`；预览服务器在 Node VM 中运行与手机相同的生成脚本，并模拟代理 API。Node 网络请求使用 `--use-env-proxy`，以支持当前机器配置的环境代理。
 
-- `src/bridge.js`：Surge/Loon API 适配与域名授权。
+- `src/bridge.js`：共享桥接与域名授权；`src/proxy-runtime.js` 和 `src/egern-runtime.js` 适配代理 API。
 - `src/worker.js`：HPP 子集运行时。
 - `src/app.js`：移动端页面与本地数据。
-- `scripts/build.mjs`：单脚本及两种模块生成器。
+- `scripts/build.mjs`：六款代理配置和配套脚本生成器。
 - `scripts/serve.mjs`：本地模拟与安装下载服务，生产运行不需要。
 - `tests/bridge.test.mjs`：桥接边界和双平台调用参数检查。
 - `docs/ANALYSIS.md`：原项目分析、Biliverse 借鉴点、后续工作边界。

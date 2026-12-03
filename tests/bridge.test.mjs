@@ -55,6 +55,17 @@ for(const [app,file] of Object.entries({
     assert.equal(status(await run('/',undefined,config.host,'http')),404);
     assert.equal(status(await run('/api/hosts',{hosts:['api.example.com']})),200);
     assert.deepEqual(JSON.parse((await run('/api/status')).body),{app,version:'0.2.0',allowed:['api.example.com']});
+    const saved={url:'https://api.example.com/manifest.json',name:'已刷新',lastChecked:100};
+    const legacy={url:'https://other.example.com/manifest.json',name:'旧订阅',lastChecked:25};
+    const list=async()=>JSON.parse((await run('/api/subscriptions')).body).subscriptions;
+    assert.deepEqual(await list(),[]);
+    assert.equal(status(await run('/api/subscriptions',{action:'save',subscription:saved})),200);
+    assert.equal(status(await run('/api/subscriptions',{action:'migrate',subscriptions:[{...saved,lastChecked:1},legacy]})),200);
+    assert.deepEqual(JSON.parse(store.get('hghub.sub')),[saved,legacy]);
+    assert.deepEqual(await list(),[saved,legacy]);
+    assert.equal(status(await run('/api/subscriptions',{action:'save',subscription:{...saved,url:'https://name:pass@api.example.com/manifest.json'}})),400);
+    assert.equal(status(await run('/api/subscriptions',{action:'remove',url:legacy.url})),200);
+    assert.deepEqual(await list(),[saved]);
     assert.equal(status(await run('/api/fetch',{url:'https://denied.example/'})),400);
     const request={url:'https://api.example.com/post',method:'POST',body:'payload',timeoutMs:3500};
     const reply=await run('/api/fetch',request);
@@ -82,3 +93,10 @@ for(const [app,file] of Object.entries({
     }
   });
 }
+
+test('subscription storage requires the bridge token and same origin',async()=>{
+  for (const headers of [{'X-HG-Token':'bad'},{Origin:'https://other.example.com'}]) {
+    assert.equal((await request('/api/subscriptions',{headers})).response.status,403);
+    assert.equal((await request('/api/subscriptions',{headers,body:{action:'remove',url:'https://api.example.com/manifest.json'}})).response.status,403);
+  }
+});

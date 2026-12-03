@@ -15,6 +15,7 @@ async function handleHG(req, {app, store, send}) {
     if (!path.startsWith('/api/')) return reply(404,{error:'Not found'});
     if (headers['x-hg-token'] !== HG_CONFIG.token) return reply(403,{error:'Invalid bridge token'});
     if (headers.origin && headers.origin !== 'https://' + HG_CONFIG.host) return reply(403,{error:'Origin denied'});
+    if (path === '/api/subscriptions') return subscriptionStore(req,store,reply);
     const storeKey = 'hghub-lite.allowed-hosts.v1';
     const allowed = JSON.parse(store.read(storeKey) || '["raw.githubusercontent.com"]');
     if (path === '/api/status' && req.method === 'GET') return reply(200,{app,version:HG_CONFIG.version,allowed});
@@ -59,4 +60,49 @@ async function handleHG(req, {app, store, send}) {
       return reply(200,{status:Number(result.status),headers:clean,data:body,url,fromCache:false,setCookies:[]});
     } finally { clearTimeout(timer); }
   } catch (e) { return reply(400,{error:e.message || String(e)}); }
+}
+
+function subscriptionStore(req,store,reply) {
+  const key='hghub.sub', maxRecords=100;
+  const records=JSON.parse(store.read(key)??'[]');
+  function subscriptionURL(url) {
+    if (typeof url!=='string' || url.length>8192 || /[\s\\\u0000-\u001f\u007f]/.test(url) ||
+        !/^https:\/\/[a-z0-9.-]+(?::\d+)?(?:[/?#]|$)/i.test(url)) throw Error('订阅地址必须是无账号信息的 HTTPS URL');
+    return url;
+  }
+  function record(value) {
+    const url=subscriptionURL(value?.url);
+    if (typeof value.name!=='string' || !Number.isSafeInteger(value.lastChecked) || value.lastChecked<0 ||
+        value.lastChecked>8640000000000000) throw Error('订阅记录格式不正确');
+    return {url,name:value.name.trim().slice(0,256)||'插件订阅',lastChecked:value.lastChecked};
+  }
+  if (!Array.isArray(records)) throw Error('代理内的订阅数据格式不正确');
+  if (req.method==='GET') return reply(200,{subscriptions:records});
+  if (req.method!=='POST') return reply(405,{error:'GET or POST required'});
+  if (typeof req.body!=='string' || req.body.length>1048576) return reply(413,{error:'Request exceeds 1 MiB'});
+  const input=JSON.parse(req.body);
+  const next=new Map(records.map(s=>[s.url,s]));
+  switch (input?.action) {
+    case 'save': {
+      const sub=record(input.subscription);
+      next.set(sub.url,sub);
+      break;
+    }
+    case 'remove':
+      next.delete(subscriptionURL(input.url));
+      break;
+    case 'migrate':
+      if (!Array.isArray(input.subscriptions) || input.subscriptions.length>maxRecords) throw Error('一次最多迁移 100 条订阅');
+      for (const value of input.subscriptions) {
+        const sub=record(value);
+        if (!next.has(sub.url)) next.set(sub.url,sub);
+      }
+      break;
+    default: throw Error('未知订阅操作');
+  }
+  const subscriptions=[...next.values()], saved=JSON.stringify(subscriptions);
+  if (subscriptions.length>maxRecords || encodeURIComponent(saved).replace(/%[A-F\d]{2}/gi,'x').length>65536)
+    throw Error('订阅存储已满（最多 100 条或 64 KiB）');
+  if (!store.write(saved,key)) throw Error('无法写入代理软件的订阅存储');
+  return reply(200,{subscriptions});
 }

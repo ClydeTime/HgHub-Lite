@@ -33,31 +33,13 @@ host, hghub_lite.com, direct
 
 升级时刷新模块和脚本；旧入口 `hghub.test` 的浏览器数据留在原域名。需要查看旧数据时，可以临时使用旧构建的 [Surge 模块](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/3abc629e8fa2b2f987c793bc37ae7ccd848a759a/dist/HGhub.sgmodule) 或 [Loon 插件](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/3abc629e8fa2b2f987c793bc37ae7ccd848a759a/dist/HGhub.plugin)，并将其 `script-path` 也指向旧提交的 [hghub.js](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/3abc629e8fa2b2f987c793bc37ae7ccd848a759a/dist/hghub.js)。
 
-### 局域网安装与测试
-
-电脑需要 Node.js 24+。在 PowerShell 运行：
-
-```powershell
-# 先在 PowerShell 中进入项目目录
-powershell -ExecutionPolicy Bypass -File .\start.ps1
-```
-
-1. iPhone 与电脑连接同一个局域网。窗口会列出各网卡的安装地址，选实际 Wi-Fi 网卡地址，不选 VMware、VPN 或虚拟网卡。
-2. 在 **Surge 的模块管理中添加 URL**，使用 `http://电脑局域网IP:8787/download/HGhub.sgmodule`；或在 **Loon 的插件管理中添加 URL**，使用 `http://电脑局域网IP:8787/download/HGhub.plugin`。只安装当前使用的软件对应文件。
-3. 启用模块/插件、脚本及 MITM。按该代理软件的流程安装证书，并在 iOS「设置 → 通用 → 关于本机 → 证书信任设置」信任对应证书。只为 `hghub_lite.com` 增加 MITM，不需要全站解密。
-4. 等待 `hghub.js` 下载成功。在 Safari 输入完整地址 **`https://hghub_lite.com/`**。代理须正在接管 Safari 流量。
-5. 页面右上角显示 `Surge · 已连接` 或 `Loon · 已连接` 后，打开插件页，点击 **安装公开测试片源**。测试源包含 MDN MP4 和 Apple HLS；前者先验证基础闭环。
-6. 安装下载完成后可关闭电脑安装服务。重新下载安装或更新时，再运行 `start.ps1`。如果代理软件清除了远程脚本缓存，需重新提供下载服务。
-
-Windows 防火墙若拦截，需允许 Node 在你信任的专用网络接受 8787 端口连接。本项目没有修改防火墙。局域网分发没有 TLS，仅用于你信任的网络；长期分发使用下面的 HTTPS 方式。
-
-`npm run build` 默认生成 `script-path=hghub.js` 的本地版本。直接导入该版本时，需要同时把 `dist/hghub.js` 导入代理软件的本地脚本目录。上述 `/download/` 地址会自动写入当前局域网脚本 URL。
-
 ## 导入自己的内容源
 
 支持单个 HPP `.js` 文件、粘贴代码及 HTTPS 网址。网址会按内容识别插件或 `manifest.json` 清单。输入订阅 URL，点击「从网址导入」，勾选条目并点击「导入所选插件」。也可以只保存订阅；「刷新订阅」重新读取清单并标记新插件、更新和旧版本，不会自动安装。新增和较新版本默认勾选，同版本可手动重装。
 
-订阅 URL、名称和上次读取时间保存在 Safari 网站数据的 `localStorage`（`hg.subscriptions`）。刷新时重新请求清单。已安装插件及其设置另存于 `hg.plugins`。清除该网站数据或更换域名会让原记录不可见。代理软件的脚本存储只用于允许请求的域名；不存订阅。
+订阅 URL、名称和上次读取时间保存在当前代理软件的脚本存储中，键名为 `hghub.sub`。清除 Safari 网站数据不会删除订阅。各代理软件的存储各自独立；换 App 需要重新导入。已安装插件、插件设置、收藏和续播记录仍存在 Safari 网站数据中。
+
+升级后首次打开同一域名的「插件」页，会迁移旧订阅。相同地址已有代理记录时，保留代理记录；代理确认写入后，才清除浏览器里的旧订阅。迁移前不要清除 Safari 网站数据。从 `hghub.test` 留下的数据无法跨域读取，请在新入口重新导入订阅地址。
 
 下载相对路径以重定向后的清单 URL 为准，下载后校验插件 ID 和版本。导入时会授权你输入的下载域名，以及你确认的所选插件下载域名；跨域重定向目标和内容 API 域名仍需在「允许请求的域名」中添加。
 

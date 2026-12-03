@@ -11,32 +11,34 @@ const host=get('--host','hghub_lite.com'),base=get('--base-url','');
 if(!/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9_-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(host))throw Error('Invalid --host');
 if(base && !/^https?:\/\//.test(base))throw Error('--base-url must be HTTP(S)');
 const {version}=JSON.parse(await readFile('package.json','utf8'));
-const config={host,version,token:randomBytes(24).toString('hex')};
+const config={host,version,build:randomBytes(6).toString('hex'),token:randomBytes(24).toString('hex')};
 const assets={},minAssets={};
-let dependencyNotices='';
+let dependencyNotices='';const bundledPackages=new Set();
 const formatJS=async(code,module=true)=>(await minify(code,{module,compress:false,mangle:false,format:{beautify:true,indent_level:2,comments:'all'}})).code.replace(/[ \t]+$/gm,'')+'\n';
 const shrinkJS=async(code,module=true)=>(await minify(code,{module,ecma:2020,compress:{passes:2},mangle:true,format:{comments:/@license|@preserve/,inline_script:true}})).code+'\n';
 for(const [file,type] of [['index.html','text/html'],['style.css','text/css'],['app.js','text/javascript'],['worker.js','text/javascript'],['subscriptions.js','text/javascript'],['demo.js','text/javascript']]){
   let body=(await readFile('src/'+file,'utf8')).replace(/\r\n/g,'\n');
-  if(file==='app.js')body=body.replace('__HG_TOKEN__',JSON.stringify(config.token));
-  if(file==='worker.js'){
-    const bundled=await build({entryPoints:['src/worker.js'],bundle:true,write:false,metafile:true,format:'esm',platform:'browser',target:'es2020',legalComments:'inline'});
+  if(file==='worker.js'||file==='app.js'){
+    const bundled=await build({entryPoints:['src/'+file],bundle:true,write:false,metafile:true,format:'esm',platform:'browser',target:'es2020',legalComments:'inline'});
     body=bundled.outputFiles[0].text;
-    const packages=[...new Set(Object.keys(bundled.metafile.inputs).map(path=>path.match(/^node_modules\/(?:@[^/]+\/)?[^/]+/)?.[0]).filter(Boolean))].sort();
-    const notices=[];
-    for(const path of packages){
-      const pkg=JSON.parse(await readFile(path+'/package.json','utf8'));
-      let license;for(const file of ['LICENSE','LICENSE.md','LICENSE.txt']){try{license=await readFile(path+'/'+file,'utf8');break;}catch(e){if(e.code!=='ENOENT')throw e;}}
-      if(!license)throw Error('Missing bundled dependency license: '+pkg.name);
-      notices.push(`${pkg.name} ${pkg.version}\n${license.trim().replace(/\r\n/g,'\n').replace(/[ \t]+$/gm,'')}`);
+    for(const path of Object.keys(bundled.metafile.inputs)){
+      const root=path.match(/^node_modules\/(?:@[^/]+\/)?[^/]+/)?.[0];if(root)bundledPackages.add(root);
     }
-    dependencyNotices=notices.join('\n\n-----\n\n')+'\n';
-    await writeFile('docs/THIRD-PARTY-NOTICES.txt',dependencyNotices);
   }
+  if(file==='app.js')body=body.replace('__HG_TOKEN__',JSON.stringify(config.token)).replace('__HG_BUILD__',JSON.stringify(config.build));
   const js=file.endsWith('.js');
   assets['/'+file]={body:js?await formatJS(body):body,type:type+'; charset=utf-8'};
   minAssets['/'+file]={body:js?await shrinkJS(body):body,type:type+'; charset=utf-8'};
 }
+const notices=[];
+for(const path of [...bundledPackages].sort()){
+  const pkg=JSON.parse(await readFile(path+'/package.json','utf8'));
+  let license;for(const file of ['LICENSE','LICENSE.md','LICENSE.txt']){try{license=await readFile(path+'/'+file,'utf8');break;}catch(e){if(e.code!=='ENOENT')throw e;}}
+  if(!license)throw Error('Missing bundled dependency license: '+pkg.name);
+  notices.push(`${pkg.name} ${pkg.version}\n${license.trim().replace(/\r\n/g,'\n').replace(/[ \t]+$/gm,'')}`);
+}
+dependencyNotices=notices.join('\n\n-----\n\n')+'\n';
+await writeFile('docs/THIRD-PARTY-NOTICES.txt',dependencyNotices);
 // Template strings keep embedded source readable without eval or runtime decoding.
 const literal=text=>'`'+text.replace(/\\/g,'\\\\').replace(/`/g,'\\`').replace(/\$\{/g,'\\${')+'`';
 const assetSource='{\n'+Object.entries(assets).map(([path,{type,body}])=>'  '+JSON.stringify(path)+': {\n    type: '+JSON.stringify(type)+',\n    body: '+literal(body)+'\n  }').join(',\n')+'\n}';
@@ -64,7 +66,7 @@ for(const [file,adapter] of Object.entries(adapters)){
 }
 await writeFile('dist/demo.js',assets['/demo.js'].body);
 await writeFile('dist/demo.min.js',minAssets['/demo.js'].body);
-const remote=file=>base?base.replace(/\/$/,'')+'/'+file:file;
+const remote=file=>base?base.replace(/\/$/,'')+'/'+file+'?build='+config.build:file;
 const pattern='^https://'+host.replace(/\./g,'\\.')+'(?::443)?/';
 const name='HGhub Proxy Lite',desc=`访问 https://${host}；HPP 点播轻量适配。`;
 const q=JSON.stringify;
@@ -74,5 +76,5 @@ await writeFile('dist/HGhub.shadowrocket.sgmodule',`#!name=${name}\n#!desc=${des
 await writeFile('dist/HGhub.snippet',`# ${name}\n# Quantumult X: keep this hostname under the app's Fake IP handling.\n# Add host, ${host}, direct before the final rule in [filter_local].\nhostname = ${host}\n${pattern} url script-analyze-echo-response ${remote('hghub-qx.min.js')}\n`);
 await writeFile('dist/HGhub.stoverride',`name: ${q(name)}\ndesc: ${q(desc)}\nopenUrl: ${q('https://'+host)}\nrules:\n  - DOMAIN,${host},DIRECT\nhttp:\n  force-http-engine:\n    - ${q(host+':443')}\n  mitm:\n    - ${q(host)}\n  script:\n    - name: hghub-lite\n      match: ${q(pattern)}\n      type: request\n      require-body: true\n      max-size: 1048576\n      timeout: 25\nscript-providers:\n  hghub-lite:\n    url: ${q(remote('hghub-stash.min.js'))}\n    interval: 86400\n`);
 await writeFile('dist/HGhub.egern.yaml',`name: ${q(name)}\ndescription: ${q(desc)}\nrules:\n  - domain:\n      match: ${q(host)}\n      policy: DIRECT\nmitm:\n  hostnames:\n    - ${q(host)}\nscriptings:\n  - http_request:\n      name: hghub-lite\n      match: ${q(pattern)}\n      script_url: ${q(remote('hghub-egern.min.js'))}\n      body_required: true\n      max_size: 1048576\n      timeout: 25\n`);
-await writeFile('dist/build-info.json',JSON.stringify({version,host,remoteScripts:!!base,scriptBytes:artifacts['hghub.js'].minBytes,artifacts},null,2));
+await writeFile('dist/build-info.json',JSON.stringify({version,build:config.build,host,remoteScripts:!!base,scriptBytes:artifacts['hghub.js'].minBytes,artifacts},null,2));
 console.log(`Built six proxy configurations in ${resolve('dist')} for https://${host}. ${base?'Remote script URLs configured.':'Local script references.'}`);

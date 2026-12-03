@@ -49,3 +49,9 @@ test('safe retries, cross-origin redirect header stripping, JSON and optional ca
   assert.deepEqual((await call('call',{method:'home.getSections'})).data,{ready:true});
   assert.equal(requests.length,3);assert.equal(requests[2].url,'https://b.example/api');assert.deepEqual(requests[2].headers,{});
 });
+
+test('guest Set-Cookie is sent on the next request without borrowing host cookies',async t=>{
+  const call=host(t,args=>args.url.endsWith('/guest')?{status:200,data:'{}',headers:{},setCookies:['session=guest-test; HttpOnly; Secure; Path=/']}:{status:args.headers.Cookie==='session=guest-test'?200:401,data:'{}',headers:{},setCookies:[]});
+  await call('init',{code:meta+`export default hg=>({${media},home:{async getSections(){await hg.http.fetch({url:'https://api.example.com/guest',method:'POST'});return hg.http.fetch({url:'https://api.example.com/play',responseType:'json'});}}})`});
+  assert.equal((await call('call',{method:'home.getSections'})).status,200);
+});

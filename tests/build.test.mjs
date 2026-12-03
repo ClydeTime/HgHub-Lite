@@ -16,6 +16,7 @@ test('all six install files reference existing minified scripts and no fixed IP 
   for(const [file,script] of Object.entries(entries)){
     const config=await readFile(new URL(file,dist),'utf8');
     assert.ok(config.includes(script),file);
+    assert.match(config,new RegExp(script.replace(/\./g,'\\.')+'\\?build=[a-f0-9]{12}'),file);
     assert.doesNotMatch(config,/\[Host\]|^\s*hosts:|\baddress=|198\.18\.0\.19/m,file);
     assert.ok((await readFile(new URL(script,dist))).length>0);
     assert.doesNotMatch(config,/\bhghub(?:-[\w]+)?\.js\b/,file);

@@ -26,7 +26,7 @@ for(const variant of ['source','min']) for(const [app,baseFile] of Object.entrie
     const script=file==='hghub.js'?source:await readFile(new URL('../dist/'+file,import.meta.url),'utf8');
     const egern=app==='Egern',qx=app==='Quantumult X',store=new Map(),calls=[];
     const execute=egern?(await import('data:text/javascript;base64,'+Buffer.from(script).toString('base64'))).default:null;
-    const plainHeaders={Location:'/next','Set-Cookie':'discard=test','X-Upstream':'yes'};
+    const plainHeaders={Location:'/next','Set-Cookie':'sid=guest; Expires=Wed, 09 Jun 2038 10:18:14 GMT, second=two; Path=/','X-Upstream':'yes'};
     const read=key=>store.get(key)??null,write=(value,key)=>{store.set(key,value);return true;};
     const run=async(path,body,origin=config.host,protocol='https')=>{
       const req={url:`${protocol}://${origin}${path}`,method:body===undefined?'GET':'POST',
@@ -34,16 +34,16 @@ for(const variant of ['source','min']) for(const [app,baseFile] of Object.entrie
       if(egern){
         return execute({request:{...req,headers:new Headers(req.headers),text:async()=>req.body},
           storage:{get:read,set:(key,value)=>write(value,key)},respond:value=>value,
-          http:{post:async(url,options)=>{calls.push({url,...options});return new Response('ok',{status:302,headers:plainHeaders});}}});
+          http:{post:async(url,options)=>{calls.push({url,...options});return new Response(JSON.parse(req.body).binary?Uint8Array.of(0,255,128):'ok',{status:302,headers:plainHeaders});}}});
       }
       return new Promise(resolve=>{
         const ctx={$request:req,setTimeout,clearTimeout,$done:out=>resolve(qx?out:out.response)};
         if(qx){
           ctx.$prefs={valueForKey:read,setValueForKey:write};
-          ctx.$task={fetch:async options=>{calls.push(options);return {statusCode:302,headers:plainHeaders,body:'ok'};}};
+          ctx.$task={fetch:async options=>{calls.push(options);return {statusCode:302,headers:plainHeaders,body:'ok',bodyBytes:Uint8Array.of(0,255,128).buffer};}};
         }else{
           ctx.$persistentStore={read,write};
-          ctx.$httpClient={post:(options,done)=>{calls.push(options);done(null,{status:302,headers:plainHeaders},'ok');}};
+          ctx.$httpClient={post:(options,done)=>{calls.push(options);done(null,{status:302,headers:plainHeaders},options['binary-mode']?Uint8Array.of(9,0,255,128,9).subarray(1,4):'ok');}};
         }
         if(app==='Loon')ctx.$loon={};
         vm.runInNewContext(script,ctx);
@@ -53,7 +53,7 @@ for(const variant of ['source','min']) for(const [app,baseFile] of Object.entrie
     assert.equal(status(await run('/')),200);
     assert.equal(status(await run('/',undefined,'other.example.com')),404);
     assert.equal(status(await run('/',undefined,config.host,'http')),404);
-    assert.deepEqual(JSON.parse((await run('/api/status')).body),{app,version:'0.2.0'});
+    assert.deepEqual(JSON.parse((await run('/api/status')).body),{app,version:'0.2.0',build:config.build});
     const saved={url:'https://api.example.com/manifest.json',name:'已刷新',lastChecked:100};
     const second={url:'https://other.example.com/manifest.json',name:'另一个订阅',lastChecked:25};
     const list=async()=>JSON.parse((await run('/api/subscriptions')).body).subscriptions;
@@ -70,13 +70,15 @@ for(const variant of ['source','min']) for(const [app,baseFile] of Object.entrie
     const reply=await run('/api/fetch',request);
     assert.equal(status(reply),200);
     const {headers,...result}=JSON.parse(reply.body);
-    assert.deepEqual(result,{status:302,data:'ok',url:request.url,fromCache:false,setCookies:[]});
+    assert.deepEqual(result,{status:302,data:'ok',url:request.url,fromCache:false,setCookies:['sid=guest; Expires=Wed, 09 Jun 2038 10:18:14 GMT','second=two; Path=/']});
     assert.equal(headers.location,'/next');
     assert.equal(headers['x-upstream'],'yes');
     assert.equal(headers['set-cookie'],undefined);
     assert.equal(calls.length,1);
     assert.equal(calls[0].url,request.url);
     assert.equal(calls[0].body,request.body);
+    const binary=JSON.parse((await run('/api/fetch',{...request,binary:true,credentials:'omit'})).body);assert.equal(binary.encoding,'base64');assert.equal(binary.data,'AP+A');assert.deepEqual(binary.setCookies,[]);
+    if(!qx&&!egern)assert.equal(calls[1]['binary-mode'],true);
     if(qx) {
       assert.equal(calls[0].method,'POST');
       assert.equal(calls[0].opts.redirection,false);

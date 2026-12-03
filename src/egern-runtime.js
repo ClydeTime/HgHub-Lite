@@ -15,9 +15,10 @@ export default async function(ctx) {
     headers:headerObject(request.headers,['origin','x-hg-token']),body:request.method==='POST'?await request.text():undefined},{
     app:'Egern',
     store:{read:key=>ctx.storage.get(key),write:(value,key)=>{ctx.storage.set(key,value);return true;}},
-    send:async ({url,method,headers,body,timeoutMs})=>{
+    send:async ({url,method,headers,body,timeoutMs,binary})=>{
       const res=await ctx.http[method](url,{headers,body,timeout:timeoutMs,redirect:'manual',credentials:'omit'});
-      return {status:res.status,headers:headerObject(res.headers,['location','content-type']),body:await res.text(),url:res.url};
+      const setCookies=typeof res.headers.getAll==='function'?res.headers.getAll('set-cookie'):typeof res.headers.getSetCookie==='function'?res.headers.getSetCookie():undefined;
+      return {status:res.status,headers:headerObject(res.headers,['location','content-type','set-cookie']),setCookies,body:binary?await res.arrayBuffer():await res.text(),url:res.url};
     }
   });
   return ctx.respond(response);

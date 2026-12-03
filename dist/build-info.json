@@ -1,33 +1,34 @@
 {
   "version": "0.2.0",
+  "build": "9dda0080604f",
   "host": "hghub_lite.com",
   "remoteScripts": true,
-  "scriptBytes": 200098,
+  "scriptBytes": 386368,
   "artifacts": {
     "hghub.js": {
-      "sourceBytes": 342989,
+      "sourceBytes": 631462,
       "minFile": "hghub.min.js",
-      "minBytes": 200098
+      "minBytes": 386368
     },
     "hghub-qx.js": {
-      "sourceBytes": 342956,
+      "sourceBytes": 631429,
       "minFile": "hghub-qx.min.js",
-      "minBytes": 200072
+      "minBytes": 386342
     },
     "hghub-stash.js": {
-      "sourceBytes": 342949,
+      "sourceBytes": 631422,
       "minFile": "hghub-stash.min.js",
-      "minBytes": 200065
+      "minBytes": 386335
     },
     "hghub-shadowrocket.js": {
-      "sourceBytes": 342956,
+      "sourceBytes": 631429,
       "minFile": "hghub-shadowrocket.min.js",
-      "minBytes": 200072
+      "minBytes": 386342
     },
     "hghub-egern.js": {
-      "sourceBytes": 342503,
+      "sourceBytes": 631179,
       "minFile": "hghub-egern.min.js",
-      "minBytes": 199582
+      "minBytes": 385944
     }
   }
 }

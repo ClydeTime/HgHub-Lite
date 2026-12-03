@@ -1,8 +1,8 @@
 /* Request-script adapters for Surge, Loon, Shadowrocket, Stash and Quantumult X. */
 function callbackTransport(isLoon) {
-  return ({url,method,headers,body,timeoutMs}) => new Promise((resolve,reject)=>{
+  return ({url,method,headers,body,timeoutMs,binary}) => new Promise((resolve,reject)=>{
     $httpClient[method]({url,headers,body,timeout:isLoon?timeoutMs:timeoutMs/1000,
-      'auto-redirect':false,'auto-cookie':false},(error,res,data)=>{
+      'auto-redirect':false,'auto-cookie':false,'binary-mode':binary},(error,res,data)=>{
       if (error || !res) return reject(Error(String(error || 'No upstream response')));
       resolve({status:res.status || res.statusCode,headers:res.headers,body:data,url:res.url});
     });
@@ -15,9 +15,9 @@ function runHG(app) {
     $prefs.setValueForKey(value,key);
     return $prefs.valueForKey(key)===value;
   }}:$persistentStore;
-  const send=qx?async ({url,method,headers,body})=>{
+  const send=qx?async ({url,method,headers,body,binary})=>{
     const res=await $task.fetch({url,method:method.toUpperCase(),headers,body,opts:{redirection:false,'auto-cookie':false}});
-    return {status:res.statusCode,headers:res.headers,body:res.body,url:res.url};
+    return {status:res.statusCode,headers:res.headers,body:binary?res.bodyBytes:res.body,url:res.url};
   }:callbackTransport(app==='Loon');
   return handleHG($request,{app,store,send}).then(response=>{
     if (qx) {

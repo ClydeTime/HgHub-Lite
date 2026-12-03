@@ -16,7 +16,7 @@ const server=http.createServer(async(req,res)=>{
   }
   const chunks=[];for await(const c of req)chunks.push(c);
   const client=Object.fromEntries(['get','head','post','put','patch','delete'].map(method=>[method,async(options,callback)=>{
-    try{const r=await fetch(options.url,{method:method.toUpperCase(),headers:options.headers,body:options.body,redirect:'manual',signal:AbortSignal.timeout(options.timeout*1000)});callback(null,{status:r.status,headers:Object.fromEntries(r.headers)},await r.text());}catch(e){callback(e.message);}
+    try{const r=await fetch(options.url,{method:method.toUpperCase(),headers:options.headers,body:options.body,redirect:'manual',signal:AbortSignal.timeout(options.timeout*1000)});callback(null,{status:r.status,headers:{...Object.fromEntries(r.headers),'set-cookie':r.headers.getSetCookie()}},options['binary-mode']?new Uint8Array(await r.arrayBuffer()):await r.text());}catch(e){callback(e.message);}
   }]));
   vm.runInNewContext(script,{$request:{url:'https://'+host+req.url,method:req.method,headers:{...req.headers,...(req.headers.origin?{origin:'https://'+host}:{})},body:Buffer.concat(chunks).toString()},$persistentStore:{read:k=>store.get(k)||null,write:(v,k)=>{store.set(k,v);return true;}},$httpClient:client,setTimeout,clearTimeout,console,$done:({response:r})=>{res.writeHead(r.status,r.headers);res.end(r.body);}}, {timeout:2000});
 });

@@ -1,5 +1,7 @@
+import {createCoverLoader} from './cover-loader.js';
+import {needsConsent,canBrowse,assertConsent} from './content-access.js';
 import {httpsURL,parseManifest,compareVersions,checkIdentity,importBatch} from './subscriptions.js';
-const TOKEN=__HG_TOKEN__;
+const TOKEN=__HG_TOKEN__,BUILD=__HG_BUILD__;
 const $=s=>document.querySelector(s),content=$('#content'),message=$('#message');
 const read=(key,fallback)=>JSON.parse(localStorage.getItem('hg.'+key)||JSON.stringify(fallback));
 const write=(key,value)=>localStorage.setItem('hg.'+key,JSON.stringify(value));
@@ -10,9 +12,11 @@ function el(tag,text,props={}){const e=document.createElement(tag);if(text!==und
 function button(text,fn,primary=false){const b=el('button',text,{className:primary?'primary':''});b.onclick=()=>run(async()=>{b.disabled=true;try{await fn();}finally{b.disabled=false;}});return b;}
 async function run(fn){try{await fn();}catch(e){tell(e.message||String(e),true);}}
 async function api(path,data){const res=await fetch('/api/'+path,{method:data===undefined?'GET':'POST',headers:{'X-HG-Token':TOKEN,'Content-Type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});const json=await res.json();if(!res.ok||json.error)throw Error(json.error||'桥接失败');return json;}
+const covers=createCoverLoader(data=>api('fetch',data));
 const videoProbe=document.createElement('video');
 const media={codecs:[['h264','video/mp4; codecs="avc1.42E01E"'],['hevc','video/mp4; codecs="hvc1.1.6.L93.B0"']].filter(([,mime])=>videoProbe.canPlayType(mime)).map(([c])=>c),formats:['progressive',...(videoProbe.canPlayType('application/vnd.apple.mpegurl')?['hls']:[])]};
 async function load(entry,{inspect=false}={}){
+  if(!inspect)assertConsent(entry);
   const worker=new Worker('/worker.js',{type:'module'}),pending=new Map();let id=0,dead=false;
   const handle={entry,methods:[],stop(){dead=true;worker.terminate();for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('插件已停止；重新选择来源以加载'));}pending.clear();},call(op,extra={}){
     if(dead)return Promise.reject(Error('插件已停止；重新选择来源以加载'));
@@ -38,7 +42,7 @@ async function load(entry,{inspect=false}={}){
   };
   try{const result=await handle.call('init',{code:entry.code,settings:entry.settings||{},media,inspect,endpointId:entry.endpointId});entry.meta=result.meta;handle.methods=result.methods;entry.endpoints=result.endpoints;entry.endpointId=result.endpointId;if(inspect){handle.stop();return handle;}workers.get(entry.meta.id)?.stop();workers.set(entry.meta.id,handle);return handle;}catch(e){handle.stop();throw e;}
 }
-function invoke(method,params={}){if(!active)throw Error('请先选择内容源');return active.call('call',{method,params});}
+function invoke(method,params={}){if(!active)throw Error('请先选择内容源');assertConsent(active.entry);return active.call('call',{method,params});}
 const sheet=$('#sheet'),sheetBody=$('#sheet-body'),toast=$('#toast');
 let toastTimer,undoFavorite,sourceTurn=0;
 const bookmark='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg>';
@@ -46,19 +50,18 @@ function notify(text,undo){clearTimeout(toastTimer);undoFavorite=undo;toast.quer
 function hasFavorite(id,pluginId){return favorites.some(f=>f.id===id&&f.pluginId===pluginId);}
 function syncFavorites(){document.querySelectorAll('[data-favorite]').forEach(b=>{const saved=hasFavorite(b.dataset.favorite,b.dataset.plugin);b.setAttribute('aria-pressed',String(saved));b.setAttribute('aria-label',(saved?'取消收藏':'收藏')+b.dataset.title);if(b.classList.contains('favorite-text'))b.textContent=saved?'移出收藏':'加入收藏';});}
 function favoriteButton(item,pluginId,text=false){const b=button('',()=>toggleFavorite(item,pluginId));b.className=text?'favorite-text primary':'round-button favorite';b.dataset.favorite=item.id;b.dataset.plugin=pluginId;b.dataset.title=item.title||item.id;if(!text)b.innerHTML=bookmark;else b.textContent=hasFavorite(item.id,pluginId)?'移出收藏':'加入收藏';b.setAttribute('aria-pressed',String(hasFavorite(item.id,pluginId)));b.setAttribute('aria-label',(hasFavorite(item.id,pluginId)?'取消收藏':'收藏')+(item.title||item.id));return b;}
-function toggleFavorite(item,pluginId){const old=favorites.find(f=>f.id===item.id&&f.pluginId===pluginId);if(old)favorites=favorites.filter(f=>f!==old);else favorites.push({id:item.id,title:item.title||item.id,pluginId,cover:coverURL(item.cover)});write('favorites',favorites);syncFavorites();if(view==='library')renderLibrary();notify(old?'已移出收藏':'已加入收藏',()=>{favorites=favorites.filter(f=>!(f.id===item.id&&f.pluginId===pluginId));if(old)favorites.push(old);write('favorites',favorites);syncFavorites();if(view==='library')renderLibrary();});}
+function toggleFavorite(item,pluginId){assertConsent(installed.find(p=>p.meta.id===pluginId));const old=favorites.find(f=>f.id===item.id&&f.pluginId===pluginId);if(old)favorites=favorites.filter(f=>f!==old);else favorites.push({id:item.id,title:item.title||item.id,pluginId,cover:item.cover});write('favorites',favorites);syncFavorites();if(view==='library')renderLibrary();notify(old?'已移出收藏':'已加入收藏',()=>{favorites=favorites.filter(f=>!(f.id===item.id&&f.pluginId===pluginId));if(old)favorites.push(old);write('favorites',favorites);syncFavorites();if(view==='library')renderLibrary();});}
 function showSheet(title,nodes){$('#sheet-title').textContent=title;sheetBody.replaceChildren(...nodes);if(!sheet.open){sheet.showModal();document.body.style.overflow='hidden';}}
 function closeSheet(){sheet.close();}
-function openSources(){const rows=installed.filter(p=>p.status==='ready').map(p=>{const b=button('',async()=>{closeSheet();await choose(p.meta.id);notify('已切换到 '+p.meta.name);});b.className='source-line';const copy=el('span');copy.append(el('strong',p.meta.name),el('small',p.meta.version));b.append(copy,el('span',active?.entry.meta.id===p.meta.id?'✓':'○',{className:'check'}));b.setAttribute('aria-pressed',String(active?.entry.meta.id===p.meta.id));return b;});if(!rows.length)rows.push(el('p','还没有可用内容源，先导入订阅或插件。',{className:'muted'}));rows.push(button('添加订阅 / 插件',async()=>{closeSheet();await show('plugins');$('#import-open')?.click();},true));showSheet('切换内容源',rows);}
-function sourceOptions(){const select=$('#sources');select.replaceChildren();for(const p of installed.filter(p=>p.status==='ready'))select.append(el('option',p.meta.name,{value:p.meta.id}));if(active)select.value=active.entry.meta.id;$('#source-label').textContent=active?.entry.meta.name||'选择内容源';}
+function openSources(){const rows=installed.filter(canBrowse).map(p=>{const b=button('',async()=>{closeSheet();await choose(p.meta.id);notify('已切换到 '+p.meta.name);});b.className='source-line';const copy=el('span');copy.append(el('strong',p.meta.name),el('small',p.meta.version));b.append(copy,el('span',active?.entry.meta.id===p.meta.id?'✓':'○',{className:'check'}));b.setAttribute('aria-pressed',String(active?.entry.meta.id===p.meta.id));return b;});if(!rows.length)rows.push(el('p','还没有可用内容源，先导入订阅或插件。',{className:'muted'}));rows.push(button('添加订阅 / 插件',async()=>{closeSheet();await show('plugins');$('#import-open')?.click();},true));showSheet('切换内容源',rows);}
+function sourceOptions(){const select=$('#sources');select.replaceChildren();for(const p of installed.filter(canBrowse))select.append(el('option',p.meta.name,{value:p.meta.id}));if(active)select.value=active.entry.meta.id;$('#source-label').textContent=active?.entry.meta.name||'选择内容源';}
 async function choose(id){const turn=++sourceTurn;++sequence;tell('正在加载来源…');const entry=installed.find(x=>x.meta.id===id);if(!entry)throw Error('来源已移除');const next=await load(entry);if(turn!==sourceTurn)return;active=next;entry.status='ready';delete entry.error;write('plugins',installed);write('active',id);sourceOptions();await show('home');}
-function coverURL(ref){const url=typeof ref==='string'?ref:ref?.url;if(typeof url!=='string'||!url.startsWith('https://')||ref?.headers||ref?.transform||Object.keys(active?.entry.meta.defaultHeaders||{}).length)return null;return url;}
-function cover(item){const node=el('div',undefined,{className:'cover',ariaHidden:'true'}),url=coverURL(item.cover);if(url){const img=el('img',undefined,{src:url,alt:'',loading:'lazy'});img.onerror=()=>img.replaceWith(el('span',item.title?.slice(0,1)||'HG',{className:'tile'}));node.append(img);}else node.append(el('span',item.title?.slice(0,1)||'HG',{className:'tile'}));return node;}
-function renderCards(items,parent,{featured=false,pluginId=active?.entry.meta.id}={}){const grid=el('div',undefined,{className:'media-list'});items.forEach((item,i)=>{const hero=featured&&i===0,card=el('article',undefined,{className:hero?'feature':'media-row'}),open=button('',async()=>{if(active?.entry.meta.id!==pluginId)await choose(pluginId);await detail(item.id);});open.className=hero?'feature-open':'row-open';open.append(cover(item));const copy=el('span',undefined,{className:'card-copy'});copy.append(el('strong',item.title||item.id));if(item.badge)copy.append(el('small',item.badge));if(hero)copy.append(el('span','打开详情 →',{className:'play-label'}));open.append(copy);card.append(open,favoriteButton(item,pluginId));grid.append(card);});parent.append(grid);}
-function renderLibrary(){content.replaceChildren(el('h2','你的收藏'));if(!favorites.length)return empty('还没有收藏','点影片上的书签，留到下次看。');for(const f of favorites)renderCards([f],content,{pluginId:f.pluginId});}
+function cover(item,pluginId){return covers.create(item,installed.find(p=>p.meta.id===pluginId)?.meta.defaultHeaders||{});}
+function renderCards(items,parent,{featured=false,pluginId=active?.entry.meta.id}={}){if(!canBrowse(installed.find(p=>p.meta.id===pluginId)))return;const grid=el('div',undefined,{className:'media-list'});items.forEach((item,i)=>{const hero=featured&&i===0,card=el('article',undefined,{className:hero?'feature':'media-row'}),open=button('',async()=>{if(active?.entry.meta.id!==pluginId)await choose(pluginId);await detail(item.id);});open.className=hero?'feature-open':'row-open';open.append(cover(item,pluginId));const copy=el('span',undefined,{className:'card-copy'});copy.append(el('strong',item.title||item.id));if(item.badge)copy.append(el('small',item.badge));if(hero)copy.append(el('span','打开详情 →',{className:'play-label'}));open.append(copy);card.append(open,favoriteButton(item,pluginId));grid.append(card);});parent.append(grid);}
+function renderLibrary(){covers.reset();content.replaceChildren(el('h2','你的收藏'));const visible=favorites.filter(f=>canBrowse(installed.find(p=>p.meta.id===f.pluginId)));if(!visible.length)return empty('还没有可显示的收藏','点影片上的书签，留到下次看。');for(const f of visible)renderCards([f],content,{pluginId:f.pluginId});}
 function empty(title,body){const box=el('div',undefined,{className:'empty'});box.append(el('h2',title),el('p',body));content.append(box);}
 async function show(next){
-  closeSheet();view=next;const generation=++sequence;content.querySelector('video')?.pause();content.replaceChildren();tell('');
+  closeSheet();covers.reset();view=next;const generation=++sequence;content.querySelector('video')?.pause();content.replaceChildren();tell('');
   document.querySelectorAll('nav button').forEach(b=>b.dataset.view===view?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   if(view==='plugins')return pluginPage(generation);
   if(view==='library')return renderLibrary();
@@ -81,8 +84,9 @@ async function show(next){
     if(!(page.items||[]).length&&!cursor)empty('暂无内容','可尝试搜索或更换来源。');tell('');};await home();
 }
 async function detail(id){
+  assertConsent(active?.entry);
   const source=active,generation=++sequence,returnView=view;view='detail';tell('正在读取详情…');const data=await invoke('media.getDetail',{id});if(generation!==sequence||source!==active)return;
-  content.querySelector('video')?.pause();content.replaceChildren(button('← 返回'+(returnView==='library'?'收藏':returnView==='search'?'搜索':'浏览'),()=>show(returnView==='detail'?'home':returnView)),el('h2',data.title),el('p',data.description||'',{className:'muted'}));tell('');
+  covers.reset();content.querySelector('video')?.pause();content.replaceChildren(button('← 返回'+(returnView==='library'?'收藏':returnView==='search'?'搜索':'浏览'),()=>show(returnView==='detail'?'home':returnView)),el('h2',data.title),el('p',data.description||'',{className:'muted'}));tell('');
   content.append(favoriteButton({...data,id},source.entry.meta.id,true));
   const playerArea=el('div'),choices=el('div',undefined,{className:'row'}),video=el('video',undefined,{controls:true,playsInline:true,preload:'metadata'});video.setAttribute('playsinline','');video.onerror=()=>tell('播放失败：检查地址、网络、编码和防盗链要求',true);playerArea.append(choices,video);content.append(playerArea);let playbackSeq=0;
   for(const list of data.playlists||[]){content.append(el('h3',list.label||'播放列表'));const episodes=el('div',undefined,{className:'episodes'});content.append(episodes);
@@ -106,14 +110,15 @@ async function install(code,settings={},options={}){
   const index=installed.findIndex(x=>x.meta.id===entry.meta.id),previous=installed[index];
   checkIdentity(entry.meta,options.expected,previous);
   if(index>=0)entry.settings={...installed[index].settings,...settings};
+  entry.matureConsent=entry.meta.mature===true&&previous?.meta.mature===true&&previous.matureConsent===true;
   let handle;
-  try{handle=await load(entry);entry.status='ready';}
+  try{if(needsConsent(entry))entry.status='disabled';else{handle=await load(entry);entry.status='ready';}}
   catch(e){if(previous&&previous.status==='ready'){throw Error('更新未启用，保留已安装插件：'+e.message);}entry.status='incompatible';entry.error=e.message;}
   if(index>=0)installed[index]=entry;else installed.push(entry);
   write('plugins',installed);if(active?.entry.meta.id===entry.meta.id)active=handle||null;
   if(options.batch){sourceOptions();return {status:entry.status,error:entry.error};}
   if(handle){write('active',entry.meta.id);active=handle;sourceOptions();await show('home');tell('已安装 '+entry.meta.name);}
-  else{sourceOptions();await show('plugins');tell('文件已保存，但不能启用：'+entry.error,true);}
+  else{sourceOptions();await show('plugins');if(needsConsent(entry))tell('已安装，成人内容默认隐藏；可在此来源的开关中单独确认。');else tell('文件已保存，但不能启用：'+entry.error,true);}
 }
 async function downloadText(url,maxBytes=2097152){
   let target=httpsURL(url);
@@ -132,7 +137,7 @@ async function importURL(url){
 function saveSubscription(url,manifest){return api('subscriptions',{action:'save',subscription:{url,name:manifest.name,lastChecked:Date.now()}});}
 async function refreshSubscription(url){const result=await downloadText(url,1048576);const manifest=parseManifest(result.text.replace(/^\uFEFF/,''),result.url);await saveSubscription(url,manifest);previewSubscription(manifest,url);}
 function previewSubscription(manifest,url){
-  closeSheet();++sequence;content.querySelector('video')?.pause();content.replaceChildren();tell('已读取 '+manifest.plugins.length+' 个插件；尚未下载或执行插件代码');
+  closeSheet();covers.reset();++sequence;content.querySelector('video')?.pause();content.replaceChildren();tell('已读取 '+manifest.plugins.length+' 个插件；尚未下载或执行插件代码');
   content.append(button('返回插件中心',()=>show('plugins')),el('h2',manifest.name),el('p',manifest.description),el('p',url,{className:'muted'}));
   const picks=[];
   for(const item of manifest.plugins){const previous=installed.find(p=>p.meta.id===item.id);const comparison=previous?compareVersions(item.version,previous.meta.version):1;
@@ -145,9 +150,23 @@ function previewSubscription(manifest,url){
   content.append(button('保存订阅',async()=>{await saveSubscription(url,manifest);tell('订阅已保存；刷新会重新读取清单，不会自动执行更新');}),button('导入所选插件',async()=>{
     if(!consent.checked)throw Error('请先确认信任所选插件');const selected=picks.filter(p=>p.check.checked&&!p.check.disabled).map(p=>p.item);if(!selected.length)throw Error('请至少选择一个插件');
     await saveSubscription(url,manifest);results.replaceChildren();tell('正在逐项安装，请等待结果…');
-    const rows=await importBatch(selected,async item=>{const result=await downloadText(item.url);return install(result.text,{}, {source:result.url,expected:item,batch:true});},r=>results.append(el('p',r.item.name+'：'+(r.status==='ready'?'已安装，初始化通过（未验证内容接口/播放）':r.status==='incompatible'?'已保存，暂不兼容：'+r.error:'失败：'+r.error))));
-    const ready=rows.filter(r=>r.status==='ready').length,incompatible=rows.filter(r=>r.status==='incompatible').length;sourceOptions();tell('完成：可启用 '+ready+'，暂不兼容 '+incompatible+'，失败 '+(rows.length-ready-incompatible));
+    const rows=await importBatch(selected,async item=>{const result=await downloadText(item.url);return install(result.text,{}, {source:result.url,expected:item,batch:true});},r=>results.append(el('p',r.item.name+'：'+(r.status==='ready'?'已安装，初始化通过（未验证内容接口/播放）':r.status==='disabled'?'已安装，成人内容默认隐藏':r.status==='incompatible'?'已保存，暂不兼容：'+r.error:'失败：'+r.error))));
+    const ready=rows.filter(r=>r.status==='ready').length,incompatible=rows.filter(r=>r.status==='incompatible').length,disabled=rows.filter(r=>r.status==='disabled').length;sourceOptions();tell('完成：可启用 '+ready+'，待同意 '+disabled+'，暂不兼容 '+incompatible+'，失败 '+(rows.length-ready-incompatible-disabled));
   },true),results);
+}
+function matureControl(entry){
+  const row=el('div',undefined,{className:'consent-row'}),copy=el('span');copy.append(el('strong','成人内容'),el('small','仅控制此内容源，默认关闭'));
+  const toggle=button('',()=>{
+    if(entry.matureConsent===true){
+      entry.matureConsent=false;entry.status='disabled';write('plugins',installed);workers.get(entry.meta.id)?.stop();workers.delete(entry.meta.id);
+      if(active?.entry.meta.id===entry.meta.id){active=null;localStorage.removeItem('hg.active');}
+      ++sequence;covers.reset();sourceOptions();return show('plugins');
+    }
+    const note=el('p','此内容源被标记为成人内容。开启后，它的浏览、搜索、封面和收藏会显示。你可随时在插件页关闭。');
+    showSheet('显示 '+entry.meta.name+' 的成人内容',[note,button('我已成年，同意开启',async()=>{
+      entry.matureConsent=true;write('plugins',installed);closeSheet();await choose(entry.meta.id);
+    },true),button('保持隐藏',()=>closeSheet())]);
+  });toggle.className='consent-switch';toggle.setAttribute('role','switch');toggle.setAttribute('aria-checked',String(entry.matureConsent===true));toggle.setAttribute('aria-label',entry.meta.name+'成人内容');toggle.append(el('span',entry.matureConsent===true?'已开启':'已关闭'));row.append(copy,toggle);return row;
 }
 async function pluginPage(generation){
   const panel=el('div',undefined,{className:'panel'});panel.append(el('h2','导入内容源'),el('p','只导入你信任的 HPP JavaScript。此版运行格式兼容子集，Worker 不等同于 HGhub 的 Rust 安全沙箱。',{className:'muted'}));
@@ -169,13 +188,15 @@ async function pluginPage(generation){
   }catch(e){if(generation!==sequence)return;loading.textContent='无法读取订阅：'+(e.message||String(e));}
   for(const entry of installed){const box=el('div',undefined,{className:'panel'});box.append(el('h2',entry.meta.name),el('p',entry.meta.id+' · '+entry.meta.version,{className:'muted'}));
     if(entry.endpoints?.length){const lines=el('select',undefined,{ariaLabel:entry.meta.name+'站点线路'});for(const line of entry.endpoints)lines.append(el('option',line.label||line.url,{value:line.id}));lines.value=entry.endpointId;lines.onchange=()=>run(async()=>{entry.endpointId=lines.value;write('plugins',installed);await choose(entry.meta.id);});box.append(lines);}
-    box.append(button('重新启用',()=>choose(entry.meta.id)));
+    if(entry.meta.mature===true)box.append(matureControl(entry));
+    if(!needsConsent(entry))box.append(button('重新启用',()=>choose(entry.meta.id)));
+    else box.append(el('p','此来源的浏览、搜索、封面和收藏均已隐藏。',{className:'muted'}));
     if(entry.error)box.append(el('p','暂不兼容：'+entry.error));
     const fields=[];for(const s of entry.meta.settings||[]){const label=el('label',s.label||s.key);let input;
       if(s.type==='select'){input=el('select');for(const option of s.options||[])input.append(el('option',option.label,{value:option.value}));}
       else input=el('input',undefined,{type:s.type==='switch'?'checkbox':s.type==='number'?'number':s.type==='password'?'password':'text'});
       const value=entry.settings?.[s.key]??s.default;if(s.type==='switch')input.checked=!!value;else input.value=value??'';label.append(input);box.append(label);fields.push({s,input});}
-    box.append(button('保存设置',async()=>{entry.settings=Object.fromEntries(fields.map(({s,input})=>[s.key,s.type==='switch'?input.checked:s.type==='number'?Number(input.value):input.value]));write('plugins',installed);if(active?.entry.meta.id===entry.meta.id)active=await load(entry);tell('设置已保存');}),button('移除插件',async()=>{workers.get(entry.meta.id)?.stop();workers.delete(entry.meta.id);installed=installed.filter(x=>x!==entry);write('plugins',installed);localStorage.removeItem('hg.store.'+entry.meta.id);if(active?.entry.meta.id===entry.meta.id)active=null;sourceOptions();await show('plugins');}));content.append(box);
+    box.append(button('保存设置',async()=>{entry.settings=Object.fromEntries(fields.map(({s,input})=>[s.key,s.type==='switch'?input.checked:s.type==='number'?Number(input.value):input.value]));write('plugins',installed);if(active?.entry.meta.id===entry.meta.id&&!needsConsent(entry))active=await load(entry);tell('设置已保存');}),button('移除插件',async()=>{workers.get(entry.meta.id)?.stop();workers.delete(entry.meta.id);installed=installed.filter(x=>x!==entry);write('plugins',installed);localStorage.removeItem('hg.store.'+entry.meta.id);if(active?.entry.meta.id===entry.meta.id)active=null;sourceOptions();await show('plugins');}));content.append(box);
   }
 
 }
@@ -193,4 +214,4 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>run(()=>show(b.
 $('#quick-search').onclick=()=>run(async()=>{await show('search');content.querySelector('input[type=search]')?.focus();});
 $('.brand').onclick=e=>{e.preventDefault();run(()=>show('home'));};
 $('#sources').onchange=()=>run(()=>choose($('#sources').value));
-run(async()=>{const status=await api('status');$('#connection').textContent=status.app+' · 已连接';sourceOptions();const usable=installed.filter(p=>p.status==='ready');if(usable.length){const selected=read('active',usable[0].meta.id);await choose(usable.some(p=>p.meta.id===selected)?selected:usable[0].meta.id);}else await show('plugins');});
+run(async()=>{const status=await api('status');if(status.build!==BUILD)throw Error('页面与代理脚本构建不一致，请更新模块及脚本后重新加载页面');$('#connection').textContent=status.app+' · 已连接';$('#connection').title='构建 '+BUILD;sourceOptions();const usable=installed.filter(canBrowse);if(usable.length){const selected=read('active',usable[0].meta.id);await choose(usable.some(p=>p.meta.id===selected)?selected:usable[0].meta.id);}else await show('plugins');});

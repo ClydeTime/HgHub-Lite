@@ -1,63 +1,86 @@
 # 验证记录
 
-日期：2026-12-03。应用版本：0.2.0。环境：Windows、Node.js 24.21、桌面 Chromium、Playwright CLI。
+日期：2026-12-03。版本：0.2.0。环境：Windows、Node.js 24.21、桌面 Chromium、Playwright CLI。
 
-## 本次修复
+## 本次结果
 
-- 补充同步摘要、HMAC、编码转换、HTML 解析和 CSS 选择器接口。
-- 支持 endpoints 初始化，默认首条线路、选择线路及重建插件工厂。
-- 用户确认信任并安装的插件不再仅因 `meta.mature` 被禁用。该标签不是宿主能力缺失。
-- 删除手工域名白名单及设置界面。HTTPS 公网域名可直接请求；仍校验 token、来源、地址格式、请求限制及超时。
-- 插件页提供「重新启用」。初始化成功即记录为可用；首页的上游网络错误不会再被保存成接口不兼容。
-- 所有代理分发入口同时生成可读源码与压缩文件，模块只引用压缩文件。版本保持 0.2.0，直接更新仓库，无 GitHub Release。
+- `npm test`：38 项全部通过。六款代理的可读与压缩脚本均参加测试。
+- 看剧AI：真实详情与分集正常，正常游客会话重试后实际播放，播放器 `currentTime=1.004255`、`readyState=4`、`duration=2743.061333`，未见媒体错误。
+- 片库：真实首页 40 个条目，进入视口的封面恢复。首次观察 4 张图片已解码、没有封面错误；未请求视口外的全部图片。
+- 西瓜影视：真实首页 40 个条目，错误栏为空。当前代码不包含域名白名单报错。
+- 成人开关：使用中性测试插件验收默认关闭、取消同意、明确同意、刷新后保持、关闭后隐藏收藏与来源列表、关闭状态刷新后保持。
+- 通用 AES-CBC 封面：使用合成 PNG 验证自定义请求头、二进制桥接响应、无填充解密及 Blob 显示，浏览器 `naturalWidth=1`。没有下载或展示真实成人封面，不将其具体图床的可达性标为通过。
 
-## 自动测试
+## 会话验证
 
-`npm test`：32 项全部通过。
+看剧AI真实请求链路记录仅保留状态和 Cookie 是否存在，没有记录 Cookie 值或播放凭据：
 
-- Surge、Loon、Quantumult X、Stash、Egern、Shadowrocket 的源码及压缩脚本模拟：页面返回、HTTPS 公网请求、POST、重定向参数、`hghub.sub` 保存/读取/删除。
-- token 与 origin 检查；拒绝 HTTP、IP 字面量、userinfo 和反斜杠 URL；未识别的路由不转发。
-- 六份配置均引用存在的 `.min.js`，不含固定 IP 映射；文件配对及体积元数据一致。
-- MD5、SHA-1、SHA-256、SHA-512 和 HMAC 与独立 Node crypto 计算结果一致；UTF-8、GBK、hex、URL-safe base64 检查通过。
-- HTML 查询覆盖 `:has()`、属性选择器、文本、直接子文本、属性、父节点、子节点与序列化；不执行 HTML 内脚本。
-- Worker 执行包含 `crypto.hmac`、`html.parse` 要求以及 `mature` 元信息的测试插件。
-- Worker 选择第二条线路后重建工厂，插件读取到正确 origin；拒绝跨域路径。
-- GET/HEAD 重试、跨域重定向剥离 Cookie/Authorization、JSON 响应及可选 cache 提示处理通过。
-- 订阅清单解析、相对 URL、版本与身份核对、逐项导入容错通过。
+| 步骤 | HTTP 状态 | Cookie 行为 |
+| --- | --- | --- |
+| 读取分集播放选项 | 200 | 无 Cookie |
+| 解析默认线路 | 401 | 无 Cookie |
+| 来源提供的游客接口 | 201 | 收到 5 条 Set-Cookie |
+| 再次解析线路 | 201 | 携带同一插件会话的 Cookie |
 
-这些测试验证脚本逻辑和传参，不等同于在六款 iPhone App 内执行。
+当前实现不使用代理 App 的全局 Cookie。每个插件 Worker 独立管理域名、路径、过期和 Secure 匹配；Worker 重建后清空，插件可重新创建正常游客会话。显式 Cookie 覆盖自动 Cookie；`credentials: omit` 不自动发送或写入 Cookie。没有实现网页登录或 `hg.cookies` 管理接口。
 
-## 真实订阅与插件
+## 自动测试覆盖
 
-使用实际压缩入口脚本提供页面和 Worker，通过页面导入用户提供的 Gitea 订阅。当前清单的 8 个插件均下载并初始化成功，结果为「可启用 8，暂不兼容 0，失败 0」。没有手工添加任何请求域名。
+- 六款代理源码/压缩入口：页面、状态、订阅 `hghub.sub`、POST 与重定向参数。
+- 六款代理二进制响应：包含 0 和非 UTF-8 字节，TypedArray 偏移及 ArrayBuffer 转换；Base64 输出一致，避免把图片误作字符串。
+- Set-Cookie 数组/合并头拆分，保留 Expires 内的逗号；credentials: omit 隐藏响应 Cookie。
+- Cookie 罐隔离、域名与路径匹配、Secure、过期、公共后缀拒绝、显式头覆盖和游客重试。
+- 普通封面与空 Referer 可直接加载；自定义头按大小写不敏感覆盖；跨域重定向剥离 Cookie/Authorization。
+- 合成图片 AES-CBC 的 PKCS7 和无填充结果与 Node crypto 独立加密向量一致；拒绝超限、非法图片和不支持的变换。
+- 成人内容默认隐藏、严格布尔确认、逐来源控制和撤销权限。
+- HMAC/摘要、编码、HTML 节点选择、线路初始化、重试、订阅清单和身份检查。
+- 六个模块均引用带 `?build=` 的 `.min.js`；分发源码/压缩文件成对、体积元数据一致、不含固定 IP 映射。
 
-通过 Worker → 页面 RPC → 代理脚本模拟的请求链路读取真实首页：
+## 手机尺寸操作检查
 
-| 插件 | 本次结果 |
-| --- | --- |
-| 创享影视 0.1.0 | 1 个分区、20 个条目。 |
-| 西瓜影视 0.1.1 | 1 个分区、40 个条目，实际请求 `www.kanmovie.com.cn`。 |
-| 看剧AI 0.1.2 | 3 个分区、30 个条目；真实请求经过 HMAC 签名流程。 |
-| PPnix 0.1.0 | HTML 解析成功，1 个分区、40 个条目。 |
-| 片库 0.1.0 | 线路初始化成功，4 个分区、40 个条目。 |
-| 黄果短剧 1.1.0 | 线路初始化成功，4 个分区、52 个条目。 |
-| 大片网 0.1.0 | 初始化成功；默认站点请求超时，首页未通过。 |
-| 快看影院 0.1.0 | 初始化成功；上游返回 HTTP 403，首页未通过。 |
+- 320、390 像素宽度没有横向溢出。
+- 成人内容开关点击区域高度 48 像素，使用 `role=switch` 和 `aria-checked`；确认和取消按钮可操作。
+- 未确认时，测试内容源不调用首页接口；确认后才显示内容、请求封面。撤销后清理已显示的 Blob 图片并隐藏对应收藏。
+- 片库真实图片截图与开关截图已逐张检查；沿用现有深色片库布局。
 
-这些结果描述本次网络环境，不保证来源网站始终可用。没有绕过站点访问限制。
+## 范围与限制
 
-## 页面操作
+- 本次未在 iPhone 真机执行。六款代理的二进制 API 采用各自接口，模拟测试不等于所有客户端版本均已真机验收。
+- 本次验证的看剧AI单个分集可播放，不保证全部线路、站点权限、额度或后续可用性。
+- 原生视频仍由 Safari 直接读取。特殊视频请求头、视频分片变换、DRM、解析器、字幕和网页登录未实现。
+- 加密封面流程已通过合成图片检查；具体来源图床的网络状况、返回格式变化及图片大小仍可能导致占位图。
+- 开关依赖插件 `meta.mature` 标记，不自动识别未标记来源的内容，也不构成年龄身份认证。
+- 订阅仍保存在代理存储的 `hghub.sub`；成人开关与收藏保存在 Safari 网站数据中；Cookie 只在插件 Worker 内存中。
+- Worker 不是完整 HPP 安全沙箱，只运行可信插件。地址检查不验证 DNS 最终解析是否为私有 IP。
 
-- 实际页面完成：从网址读取订阅、勾选并安装 8 项、保存订阅、返回插件中心、点击「重新启用」。
-- 看剧AI 首页显示 30 张内容卡片，页面错误栏为空。
-- 插件中心不再包含「允许请求的域名」；支持 endpoints 的插件显示站点线路选项。
-- 390 × 844 视口无横向溢出；检查实际截图，卡片、分区横滑与底部导航可见。
-- 初始化和普通 Worker 调用预算均为 20 秒；代理单跳请求仍最多 15 秒，重试不会无限延长任务。
+## Taste 自动视觉扫描
 
-## 仍未验收或未实现
+`GATE: OPEN 25 (rounds used up)`。没有取得视觉门禁通过结论，无豁免项。本次保留用户已定稿的片库应用结构；完整着陆页检查仍报告首屏高度、营销 CTA、视觉段落、容器、文案、链接与对比度等问题。它们不作为上述功能测试通过的依据；相关界面已另行进行手机尺寸操作与截图检查。
 
-- 本次未在 iPhone 真机执行；Safari、六款客户端、DNS / Fake IP、MITM、证书与真实 HLS 播放仍需设备验证。用户截图证明其 Surge 页面已能打开，不代表其余设备链路均通过。
-- 本次真实插件验收截至首页；未将全部插件的详情、搜索和播放标记为通过。
-- 特殊媒体请求头、加密封面/分片变换、Cookie 罐、网页登录、解析器、DRM、字幕仍未实现。黄果短剧首页能打开，不代表它的加密封面与视频可播放。
-- HTML 解析采用 htmlparser2，不是完整 HTML5 树构建实现；未实现 HPP 节点句柄的调用结束失效规则。
-- Worker 仅用于可信插件，不是完整 HPP 沙箱。移除白名单后，可信插件可请求符合检查条件的任意公网域名；桥接未验证 DNS 解析结果是否属于私有地址。
+当前扫描的未关闭项如下：
+
+- `hero-fill`：button#source-switch "正在浏览 选择内容源 切换 ⌄"；the next section shows on the first screen: it starts at 236px on a 900px screen (the hero ends at 198px)
+- `flush`：div.heading > div > h1 > span "。"；its last line sits -4px above the rule on top of button#source-switch
+- `text-only`：section#content "插件与订阅"；the closing section is only text: no picture, icon, mock or effect in it
+- `cta`：main#main > div.heading；the hero has no button (the nav's does not count)
+- `copy-headline`：main#main > div.heading > div > h1 "随身片库。"；"随身片库。" does not name what is sold (iphone hpp, iphone, hpp, from flags)
+- `contrast`：header.mast > a.brand > span "HGhub Lite"；body text over a effect reads at 1.0:1 at its worst tenth (needs 4.5:1), on a busy ground (and 7 more like it: "Surge · 已连接", "YOUR PRIVATE SCREEN", "正在浏览", "选择内容源", ...)
+- `links`：header.mast > a.brand "HG HGhub Lite"；"HG HGhub Lite" goes to #home, which is not on this page
+- `moment-none`：(the page)；a software page (--type) deals no moment: every kind carries one, two on a long page (moments.md)
+- `hero-screen`：main#main > div.heading "YOUR PRIVATE SCREEN随身片库。"；the hero ends at 198px on a 900px screen, 702px above the fold: it ends at the fold, 1px either way (SR-1)
+- `hero-screen`：button#source-switch "正在浏览选择内容源切换 ⌄"；678px of the next section shows on the first screen (from 222px on a 900px screen): nothing below the hero shows at load (SR-1)
+- `hero-screen`：div.heading > div > h1 > span "。"；"。" lies outside the hero's box (133-202px, the hero 112-198px) (SR-1)
+- `section-height`：footer "HGhub Lite · 0.2.0内容由你导入的插件提供"；the section is 17px tall (0 screens), 884px short of one screen (900px): every section after the hero is one screen or two, 2px either way (SR-2)
+- `section-height`：button#source-switch "正在浏览选择内容源切换 ⌄"；the section is 71px tall (0.1 screens), 830px short of one screen (900px): every section after the hero is one screen or two, 2px either way (SR-2)
+- `section-height`：section#content "插件与订阅＋ 添加订阅 / 插件已保存的订阅从网址导入 manifest.jso"；the section is 237px tall (0.3 screens), 663px short of one screen (900px): every section after the hero is one screen or two, 2px either way (SR-2)
+- `section-air`：button#source-switch / section#content；39px of air between the content of these two sections: 128-480px (64-600px WARN) (SR-3)
+- `one-section`：main#main > div.heading > div > h1 "随身片库。"；the screen at scroll 0px (stride 0) shows 90px of section 1 and the heading of section 1 whole and the content of 3 sections, over 24px each beside section 3: a screen shows one section (another may peek 8px, 24px WARN) (SR-4)
+- `one-section`：button#source-switch "正在浏览选择内容源切换 ⌄"；a <button> sits directly in <main>: every part of <main> is a <section> (SR-4)
+- `one-section`：section#content > div.panel "已保存的订阅从网址导入 manifest.json 后，可保存订阅并手动刷新。"；a band: a box 100% of the section wide on a ground of its own that holds the heading or the intro: the section's own ground is the band (SR-4)
+- `one-heading`：section#content > div.panel > h2 "已保存的订阅"；the section holds 2 h2 headings: one per section, first in its .wrap (SR-5)
+- `container-edges`：header.mast "跳到内容HGHGhub LiteSurge · 已连接"；the nav's content runs 22px from the left and 240px from the right (read from its outermost blocks: no .wrap): the page's container starts at 340px; 22 and 240px are not one margin; the margin is 64-120px at 1440px (one container, equal margins, 2px either way) (SR-6)
+- `container-edges`：section#content "插件与订阅＋ 添加订阅 / 插件已保存的订阅从网址导入 manifest.jso"；the content of section 3 runs 340px from the left and 340px from the right (read from its outermost blocks: no .wrap): the margin is 64-120px at 1440px (one container, equal margins, 2px either way) (and 1 more like it: "HGhub Lite · 0.2.0内容由你导入") (SR-6)
+- `container-edges`：nav "浏览搜索收藏插件"；a <nav> at the top of the page, outside header.nav, main, footer.closing and nav.actionbar (and 5 more like it: "HGhub Lite · 0.2.0内容由你导入", "YOUR PRIVATE SCREEN随身片库。", "正在浏览选择内容源切换 ⌄") (SR-6)
+- `container-edges`：header.mast > a.skip-link "跳到内容"；a box runs 22-106px, outside the container lines of the nav at 340-1100px: full width is for background layers and grounds only (SR-6)
+- `container-edges`：section#content > div.panel > h2 "已保存的订阅"；2 text blocks start on a left line at x 365, 25px from the container's left: text starts on the container's left, or on one split line (x 667, 732, 797) (also "从网址导入 manifest.json 后，可保存订阅并手动刷新") (SR-6)
+- `container`：page；no .wrap

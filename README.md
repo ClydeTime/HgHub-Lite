@@ -69,7 +69,7 @@ host, hghub_lite.com, direct
 - 首次进入「插件」，点「＋ 添加订阅 / 插件」。可以安装公开测试片源，也可导入自己的订阅或 HPP 插件。
 - 点顶部内容源切换按钮选择来源；底部导航进入浏览、搜索、收藏和插件。分区标签可以横向滑动；内容源面板可下滑关闭。
 - 卡片书签支持收藏与撤销。详情页选择分集播放；播放期间收藏操作不会重建播放器。
-- 更新时，在代理软件内刷新已安装的远程模块/插件/覆写和配套脚本，再重新加载 Safari 页面。本项目直接分发仓库中的文件，无需下载 Release。
+- 更新时，先在代理软件内刷新已安装的远程模块/插件/覆写，再刷新配套脚本，最后重新加载 Safari 页面。模块中的脚本 URL 带每次构建更新的 `?build=` 标识；只刷新 Safari 不会替你更新代理缓存中的脚本。本项目直接分发仓库中的文件，无需下载 Release。
 
 客户端版本不同，菜单名称可能略有差异。`hghub_lite.com` 是代理接管的本地入口，没有公网网站。该主机名包含下划线，部分客户端或 iOS 的 DNS、证书检查可能拒绝它；六款适配均未在 iPhone 真机验收。仅对模块指定的准确域名启用 MITM。
 
@@ -96,7 +96,13 @@ host, hghub_lite.com, direct
 
 下载相对路径以重定向后的清单 URL 为准，下载后校验插件 ID 和版本。确认信任并安装插件后，它可以通过桥接访问 HTTPS 公网域名，无需逐个填写 API、子域名或重定向域名。插件页提供「重新启用」按钮；支持多站点的插件会显示线路选择。
 
-已验证 [HGhub-Plugin 订阅](https://gitea.com/WEP-56/HGhub-Plugin/raw/branch/main/manifest.json)。8 项均可初始化；桌面模拟环境中，创享影视、西瓜影视、看剧AI、PPnix、片库、黄果短剧已加载真实首页。大片网请求超时，快看影院返回 HTTP 403；这些上游访问失败不等于宿主缺失接口。首页通过不代表播放通过，详见 [验证记录](docs/VALIDATION.md)。
+支持 [HGhub-Plugin 订阅](https://gitea.com/WEP-56/HGhub-Plugin/raw/branch/main/manifest.json)。本次已验证看剧AI的真实游客会话及视频播放、片库的真实首页封面。站点 HTTP 403、超时及内容权限仍取决于来源服务；不保证全部来源和视频始终可用，详见 [验证记录](docs/VALIDATION.md)。
+
+### 成人内容开关
+
+标记 `meta.mature: true` 的内容源默认隐藏。导入成功后，到「插件」中找到对应来源，点击「成人内容」开关，再点击「我已成年，同意开启」，才会读取并显示它的内容。每个来源独立控制，不会因开启一个来源而放开整个订阅清单。
+
+关闭后立即停止该来源的 Worker，并隐藏其浏览、搜索、封面和收藏入口。收藏记录不删除，重新同意后才可显示。开关状态保存在当前 Safari 网站数据中；清除网站数据后恢复默认关闭。此开关是用户选择，不是年龄身份认证。
 
 ### 是否需要配置可用域名
 
@@ -118,24 +124,30 @@ host, hghub_lite.com, direct
 | 分页 | 首页分区分页、搜索结果分页、`media.listEpisodes`；未实现分区内 `home.listSection` |
 | 设置 | text/password/switch/number/select；浏览器本地存储 |
 | 插件存储 | JSON 子集；get/set/delete/keys/clear、TTL；每插件约 1 MiB 字符计数限制，非 HPP 完整字节配额 |
-| 网络 | HTTPS；GET/HEAD/POST/PUT/PATCH/DELETE；文本/JSON；query、JSON/form body、显式请求头 |
+| 网络 | HTTPS；GET/HEAD/POST/PUT/PATCH/DELETE；文本/JSON/bytes；query、JSON/form body、显式请求头 |
+| 封面 | 普通图片、空 Referer、自定义请求头；AES-CBC（PKCS7 / 无填充）图片变换。延迟加载，桥接并发 2，每张最多 2 MiB |
 | 重定向 | 插件 API 的 GET/HEAD 手动跟随，最多 5 次；逐跳检查 HTTPS 与主机名；跨 origin 去掉 Cookie/Authorization |
 | 收藏、续播 | 保存在当前 Safari 网站数据中；清除网站数据会丢失 |
 | MP4 | 无特殊请求头的 HTTPS progressive 流，浏览器原生播放 |
 | HLS | Safari 原生 HLS；只支持不需要额外媒体请求头/变换的流；尚未真机验收 |
 | 请求预算 | 代理单跳最多 15 秒；Worker 调用和初始化均最多 20 秒；超时终止 Worker |
-| 媒体防盗链头 | 暂不支持。带 `defaultHeaders` / `stream.headers` 的流会明确拒绝，不会假装设置成功 |
+| 视频防盗链头 | 暂不支持。带 `defaultHeaders` / `stream.headers` 的流会明确拒绝，不会假装设置成功 |
 | Rust 沙箱、QuickJS | 未移植；浏览器 Worker **不满足完整 HPP 安全隔离要求**，只运行可信插件 |
 | 摘要 / HMAC / codec | 同步 MD5、SHA-1、SHA-256、SHA-512、HMAC；随机数、UUID、UTF-8、hex、base64、TextDecoder 字符集解码 |
 | HTML 解析 | htmlparser2 + CSS 选择器、`:has()` 与节点查询；不执行脚本或加载子资源。不是完整 HTML5 树构建及 HPP 节点生命周期实现 |
 | endpoints | 初始化线路列表，默认选择首项，保存选定线路；切换时重新创建插件 |
 | 请求 retry / cache | GET/HEAD 对网络错误和 5xx 最多重试 2 次；仍受总时限约束。cache 提示不缓存，返回实时响应 |
-| Cookie 罐、网页登录 | 未移植；显式要求缺失能力时拒绝，调用缺失接口时明确报错 |
-| 解析器、DASH、DRM、资源变换、字幕、直播/图文/评论、云片库、自动更新 | 未实现 |
+| HTTP Cookie 会话 | 每个插件 Worker 独立 Cookie 罐；处理 Set-Cookie、域名、路径、过期和 Secure；支持 credentials: include / omit |
+| Cookie 管理接口、网页登录 | `hg.cookies` 与 `hg.webview` 尚未实现；不会读取 Safari 登录 Cookie |
+| 解析器、DASH、DRM、视频分片/自定义插件资源变换、字幕、直播/图文/评论、云片库、自动更新 | 未实现 |
 
-不会把视频字节装进 `$httpClient` 再逐片转发。视频仍由 Safari 经正常代理规则直接拉取，这避免了把大文件塞进短时脚本内存，但也意味着本版无法处理特殊媒体请求头。
+不会把视频字节装进 `$httpClient` 再逐片转发。视频仍由 Safari 经正常代理规则直接拉取，这避免了把大文件塞进短时脚本内存，但也意味着本版无法处理特殊视频请求头。
 
-网络桥关闭宿主自动 Cookie 和自动重定向；插件只能显式发送自己提供的 Cookie/Authorization。不支持自动登录会话。只有当前来源搜索，没有聚合搜索。
+网络桥关闭代理 App 全局自动 Cookie 和自动重定向。`hg.http.fetch` 默认使用当前插件 Worker 的独立 Cookie 罐：收到 Set-Cookie 后，按目标域名、路径等规则自动携带；`credentials: omit` 不读取或写入这个罐。显式 Cookie 头覆盖自动 Cookie。
+
+会话 Cookie 只在当前 Worker 内存中，重新加载来源或页面后清空；插件可重新执行来源站点提供的正常游客流程。它与 Safari Cookie、代理 App 的全局 Cookie 存储及 `hghub.sub` 订阅存储不同，不会从其他插件借用会话。只有当前来源搜索，没有聚合搜索。
+
+图片请求头按名称大小写不敏感合并。空 Referer 使用浏览器的 no-referrer；需要额外请求头或 AES-CBC 变换的封面通过二进制桥接下载，变换后以 Blob 图片显示。视频仍不经过此封面通道，特殊视频请求头和分片变换未实现。
 
 ## 源码与压缩脚本
 
@@ -149,7 +161,7 @@ host, hghub_lite.com, direct
 | Egern | [hghub-egern.js](dist/hghub-egern.js) | [hghub-egern.min.js](dist/hghub-egern.min.js) |
 | Shadowrocket | [hghub-shadowrocket.js](dist/hghub-shadowrocket.js) | [hghub-shadowrocket.min.js](dist/hghub-shadowrocket.min.js) |
 
-独立示例也提供 `demo.js` / `demo.min.js`。压缩由固定版本的 Terser 在构建时完成，内嵌的主程序、Worker、订阅工具及示例插件也会压缩；手机运行时不下载构建依赖。体积记录在 [build-info.json](dist/build-info.json)。加密、HTML 和选择器依赖由 esbuild 打入 Worker；依赖许可证内嵌于分发脚本，并汇总于 [THIRD-PARTY-NOTICES.txt](docs/THIRD-PARTY-NOTICES.txt)。
+独立示例也提供 `demo.js` / `demo.min.js`。压缩由固定版本的 Terser 在构建时完成，内嵌的主程序、Worker、订阅工具及示例插件也会压缩；手机运行时不下载构建依赖。体积记录在 [build-info.json](dist/build-info.json)。加密、Cookie、HTML 和选择器依赖由 esbuild 打入对应页面脚本与 Worker；依赖许可证内嵌于分发脚本，并汇总于 [THIRD-PARTY-NOTICES.txt](docs/THIRD-PARTY-NOTICES.txt)。
 
 ## 长期分发与修改域名
 
@@ -171,7 +183,10 @@ node scripts/build.mjs --base-url https://YOUR-HOST.example/hg --host hghub_lite
 - 页面完全打不开：确认模块脚本下载成功、MITM 已开且证书受信任、代理的 Fake IP / DNS 接管有效，且此域名未被其他更早的重写抢先匹配。
 - 页面能开但桥接失败：检查右上角状态，重新加载页面以取得与当前脚本一致的 token。
 - 上游 HTTP 403 / 超时：检查代理网络和来源站点；有站点线路选项时可切换。页面不再要求手填域名。
+- 成人内容源未出现在来源列表：在插件页对该来源单独开启成人内容开关并确认。
 - 插件无法启用：点击该插件的「重新启用」重试，具体接口限制见支持范围。
+- 仍看到「域名未授权」：当前代码没有这一报错。更新模块，使脚本链接的 `?build=` 标识一并更新；确认没有重复模块抢先处理入口，然后刷新脚本与 Safari。
+- AUTH_REQUIRED：当前已支持正常 HTTP 游客 Cookie。如果来源仍要求账户登录或额度，请遵循来源要求；本项目不替代站点授权。
 - 插件缺失能力：查表判断是否在本版范围；通用 HGhub 插件不保证可直接使用。
 - 详情正常但播放失败：先试内置 MDN MP4；检查 Safari 编码支持、媒体来源、网络规则以及是否需要 Referer/Cookie/加密变换。
 - 超时后来源不可用：重新选择来源重建 Worker。

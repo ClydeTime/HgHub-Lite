@@ -3,7 +3,7 @@ async function handleHG(req, {app, store, send}) {
   const headers = Object.fromEntries(Object.entries(req.headers || {}).map(([k,v]) => [k.toLowerCase(),v]));
   function reply(status, body, type = 'application/json; charset=utf-8') {
     return {status,headers:{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
-      'Content-Security-Policy':"default-src 'none'; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self'; connect-src 'self'; img-src https: data:; media-src https:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+      'Content-Security-Policy':"default-src 'none'; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self'; connect-src 'self'; img-src https: data: blob:; media-src https:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
       'Referrer-Policy':'no-referrer'},body:typeof body === 'string' ? body : JSON.stringify(body)};
   }
   try {
@@ -16,7 +16,7 @@ async function handleHG(req, {app, store, send}) {
     if (headers['x-hg-token'] !== HG_CONFIG.token) return reply(403,{error:'Invalid bridge token'});
     if (headers.origin && headers.origin !== 'https://' + HG_CONFIG.host) return reply(403,{error:'Origin denied'});
     if (path === '/api/subscriptions') return subscriptionStore(req,store,reply);
-    if (path === '/api/status' && req.method === 'GET') return reply(200,{app,version:HG_CONFIG.version});
+    if (path === '/api/status' && req.method === 'GET') return reply(200,{app,version:HG_CONFIG.version,build:HG_CONFIG.build});
     if (req.method !== 'POST') return reply(405,{error:'POST required'});
     if (typeof req.body !== 'string' || req.body.length > 1048576) return reply(413,{error:'Request exceeds 1 MiB'});
     const input = JSON.parse(req.body);
@@ -45,16 +45,38 @@ async function handleHG(req, {app, store, send}) {
     try {
       const result = await Promise.race([
         new Promise((_,reject) => { timer = setTimeout(() => reject(Error('Upstream timeout')),timeoutMs + 500); }),
-        send({url,method,headers:outgoing,body:input.body == null ? undefined : input.body,timeoutMs})
+        send({url,method,headers:outgoing,body:input.body == null ? undefined : input.body,timeoutMs,binary:input.binary===true})
       ]);
       if (result.url && result.url !== url) throw Error('Upstream followed an unexpected redirect');
-      const body = result.body == null ? '' : String(result.body);
-      if (encodeURIComponent(body).replace(/%[A-F\d]{2}/gi,'x').length > maxBytes) throw Error('Upstream response too large');
+      let body,encoding;
+      if(input.binary===true){
+        const bytes=byteView(result.body);
+        if(bytes.length>maxBytes)throw Error('Upstream response too large');
+        body=encodeBytes(bytes);encoding='base64';
+      }else{
+        if(result.body!=null&&typeof result.body!=='string')throw Error('上游返回二进制数据，请使用 bytes 响应类型');
+        body=result.body??'';
+        if (encodeURIComponent(body).replace(/%[A-F\d]{2}/gi,'x').length > maxBytes) throw Error('Upstream response too large');
+      }
+      const cookieValues=result.setCookies??Object.entries(result.headers||{}).filter(([k])=>k.toLowerCase()==='set-cookie').flatMap(([,v])=>Array.isArray(v)?v:[v]);
+      const setCookies=input.credentials==='omit'?[]:cookieValues.flatMap(v=>String(v).split(/,(?=\s*[!#$%&'*+.^_`|~\w-]+=)/)).map(v=>v.trim());
       const clean = Object.fromEntries(Object.entries(result.headers || {})
         .filter(([key])=>key.toLowerCase() !== 'set-cookie').map(([key,value])=>[key.toLowerCase(),String(value)]));
-      return reply(200,{status:Number(result.status),headers:clean,data:body,url,fromCache:false,setCookies:[]});
+      return reply(200,{status:Number(result.status),headers:clean,data:body,...(encoding?{encoding}:{}),url,fromCache:false,setCookies});
     } finally { clearTimeout(timer); }
   } catch (e) { return reply(400,{error:e.message || String(e)}); }
+}
+
+function byteView(value){
+  if(value==null)return new Uint8Array(0);
+  if(ArrayBuffer.isView(value))return new Uint8Array(value.buffer,value.byteOffset,value.byteLength);
+  if(Object.prototype.toString.call(value)==='[object ArrayBuffer]')return new Uint8Array(value);
+  throw Error('代理未返回二进制响应；请更新代理软件与脚本');
+}
+function encodeBytes(bytes){
+  const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';let result='';
+  for(let i=0;i<bytes.length;i+=3){const n=(bytes[i]<<16)|((bytes[i+1]||0)<<8)|(bytes[i+2]||0);result+=alphabet[n>>>18]+alphabet[(n>>>12)&63]+(i+1<bytes.length?alphabet[(n>>>6)&63]:'=')+(i+2<bytes.length?alphabet[n&63]:'=');}
+  return result;
 }
 
 function subscriptionStore(req,store,reply) {

@@ -91,13 +91,6 @@ function subscriptionStore(req,store,reply) {
     case 'remove':
       next.delete(subscriptionURL(input.url));
       break;
-    case 'migrate':
-      if (!Array.isArray(input.subscriptions) || input.subscriptions.length>maxRecords) throw Error('一次最多迁移 100 条订阅');
-      for (const value of input.subscriptions) {
-        const sub=record(value);
-        if (!next.has(sub.url)) next.set(sub.url,sub);
-      }
-      break;
     default: throw Error('未知订阅操作');
   }
   const subscriptions=[...next.values()], saved=JSON.stringify(subscriptions);

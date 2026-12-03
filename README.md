@@ -17,11 +17,22 @@
 | Egern | [HGhub.egern.yaml](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/HGhub.egern.yaml) | 模块 |
 | Shadowrocket | [HGhub.shadowrocket.sgmodule](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/HGhub.shadowrocket.sgmodule) | 模块 |
 
-启用导入项、脚本和 MITM，在 iOS 中信任所用代理软件的证书，等待脚本下载完成，然后在 Safari 地址栏输入 **`https://hghub_lite.com/`**。页面右上角会显示接管请求的代理软件。使用 GitHub 安装不需要启动电脑服务。
+### Surge
 
-`hghub_lite.com` 是代理接管的本地入口，没有公网网站。主机名包含下划线，部分客户端或 iOS 的 DNS、证书检查可能拒绝它；目前六款适配均未在 iPhone 真机验收。遇到证书或解析报错时，自建版本可用 `--host hghub-lite.test` 生成标准主机名的全套配置。只对配置中的准确域名启用 MITM。
+1. 复制表格中的 `HGhub.sgmodule` 链接，在 Surge 的「模块」中选择添加 URL，下载后启用。
+2. 开启脚本和 MITM，安装并信任 Surge 的 CA 证书。模块已包含入口域名映射、规则与 MITM 域名。
+3. 启动 Surge，等待远程脚本下载完成，按下方「打开片库」操作。
 
-Quantumult X 的重写资源不带主配置的 DNS/分流段。把以下条目合并到已有区段；在 `[filter_local]` 中放在兜底规则之前。使用支持关闭重定向和自动 Cookie 的版本（至少 build 934）。如果客户端不加载远程脚本，保存 [hghub-qx.js](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub-qx.js) 到 Quantumult X 的 `Scripts` 目录，把重写里的脚本地址改成 `hghub-qx.js`，作为本地重写使用。
+### Loon
+
+1. 在 Loon 的「插件」中添加表格里的 `HGhub.plugin` URL，保存并启用。
+2. 开启插件、脚本和 MITM，安装并信任 Loon 的 CA 证书。
+3. 启动 Loon，确认插件与脚本下载成功，再打开片库。
+
+### Quantumult X
+
+1. 在「重写」的资源列表添加 `HGhub.snippet` URL，启用该资源及重写、MitM。
+2. 安装并信任 Quantumult X 的 CA 证书。将以下条目合并到主配置对应区段，不覆盖已有配置；分流条目放在兜底规则前。
 
 ```ini
 [dns]
@@ -31,21 +42,51 @@ address=/hghub_lite.com/198.18.0.19
 host, hghub_lite.com, direct
 ```
 
-升级时刷新模块和脚本；旧入口 `hghub.test` 的浏览器数据留在原域名。需要查看旧数据时，可以临时使用旧构建的 [Surge 模块](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/3abc629e8fa2b2f987c793bc37ae7ccd848a759a/dist/HGhub.sgmodule) 或 [Loon 插件](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/3abc629e8fa2b2f987c793bc37ae7ccd848a759a/dist/HGhub.plugin)，并将其 `script-path` 也指向旧提交的 [hghub.js](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/3abc629e8fa2b2f987c793bc37ae7ccd848a759a/dist/hghub.js)。
+3. 保存配置并启动 Quantumult X，确认脚本下载完成，再打开片库。使用支持禁用自动 Cookie 和重定向的版本（至少 build 934）。
+4. 如果所用版本不加载远程脚本，将 [hghub-qx.js](https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub-qx.js) 保存到 Quantumult X 的 `Scripts` 目录，把重写条目中的脚本 URL 改为 `hghub-qx.js`，加入本地重写。
+
+### Stash
+
+1. 在 Stash「覆写」中通过 URL 导入 `HGhub.stoverride`，启用并应用到当前配置。
+2. 在 HTTP / MITM 设置中安装并信任 Stash 的 CA 证书，启用对应功能。
+3. 重新加载配置，确认脚本资源下载成功，启动 Stash 后打开片库。覆写已包含域名映射、HTTP 引擎、MITM 和请求脚本。
+
+### Egern
+
+1. 打开「工具 → 模块」，点击添加，填入 `HGhub.egern.yaml` URL，下载并启用。
+2. 在 MITM 设置中安装并信任 Egern 的 CA 证书，启用 MITM。
+3. 启动 Egern，确认模块脚本下载成功后打开片库。请使用本仓库的 Egern 专用文件。
+
+### Shadowrocket
+
+1. 在当前配置的「模块」中添加 `HGhub.shadowrocket.sgmodule` URL，下载并启用。
+2. 在 HTTPS 解密设置中安装并信任 Shadowrocket 的 CA 证书，启用 HTTPS 解密和脚本。
+3. 启用当前配置并连接，确认脚本下载成功后打开片库。请使用 Shadowrocket 专用文件。
+
+### 打开片库
+
+- 在 iOS「设置 → 通用 → VPN 与设备管理」安装所用代理软件生成的证书描述文件，然后到「设置 → 通用 → 关于本机 → 证书信任设置」启用该证书的完全信任。
+- 保持对应代理软件连接，在 Safari 地址栏输入 **`https://hghub_lite.com/`**。右上角应显示所用代理软件及「已连接」。
+- 首次进入「插件」，点「＋ 添加订阅 / 插件」。可以安装公开测试片源，也可导入自己的订阅或 HPP 插件。
+- 点顶部内容源切换按钮选择来源；底部导航进入浏览、搜索、收藏和插件。分区标签可以横向滑动；内容源面板可下滑关闭。
+- 卡片书签支持收藏与撤销。详情页选择分集播放；播放期间收藏操作不会重建播放器。
+- 更新时，在代理软件内刷新已安装的远程模块/插件/覆写和配套脚本，再重新加载 Safari 页面。本项目直接分发仓库中的文件，无需下载 Release。
+
+客户端版本不同，菜单名称可能略有差异。`hghub_lite.com` 是代理接管的本地入口，没有公网网站。该主机名包含下划线，部分客户端或 iOS 的 DNS、证书检查可能拒绝它；六款适配均未在 iPhone 真机验收。仅对模块指定的准确域名启用 MITM。
+
+安装与配置参考：[Surge 模块](https://manual.nssurge.com/profile/module.html)、[Loon 插件](https://nsloon.app/docs/Plugin/)、[Quantumult X 官方示例](https://github.com/crossutility/Quantumult-X/blob/master/sample.conf)、[Stash 覆写](https://stash.wiki/configuration/override)、[Egern 模块](https://egernapp.com/zh-CN/docs/configuration/modules/)。Shadowrocket 步骤按其模块与 HTTPS 解密入口说明，未做真机菜单核验。
 
 ## 导入自己的内容源
 
-支持单个 HPP `.js` 文件、粘贴代码及 HTTPS 网址。网址会按内容识别插件或 `manifest.json` 清单。输入订阅 URL，点击「从网址导入」，勾选条目并点击「导入所选插件」。也可以只保存订阅；「刷新订阅」重新读取清单并标记新插件、更新和旧版本，不会自动安装。新增和较新版本默认勾选，同版本可手动重装。
+支持单个 HPP `.js` 文件、粘贴代码及 HTTPS 网址。网址会按内容识别插件或 `manifest.json` 清单。在「插件 → ＋ 添加订阅 / 插件」中输入订阅 URL，确认信任后点击「从网址导入」，勾选条目并点击「导入所选插件」。也可以只保存订阅；「刷新订阅」重新读取清单并标记新插件、更新和旧版本，不会自动安装。新增和较新版本默认勾选，同版本可手动重装。
 
 订阅 URL、名称和上次读取时间保存在当前代理软件的脚本存储中，键名为 `hghub.sub`。清除 Safari 网站数据不会删除订阅。各代理软件的存储各自独立；换 App 需要重新导入。已安装插件、插件设置、收藏和续播记录仍存在 Safari 网站数据中。
-
-升级后首次打开同一域名的「插件」页，会迁移旧订阅。相同地址已有代理记录时，保留代理记录；代理确认写入后，才清除浏览器里的旧订阅。迁移前不要清除 Safari 网站数据。从 `hghub.test` 留下的数据无法跨域读取，请在新入口重新导入订阅地址。
 
 下载相对路径以重定向后的清单 URL 为准，下载后校验插件 ID 和版本。导入时会授权你输入的下载域名，以及你确认的所选插件下载域名；跨域重定向目标和内容 API 域名仍需在「允许请求的域名」中添加。
 
 已验证 [HGhub-Plugin 订阅](https://gitea.com/WEP-56/HGhub-Plugin/raw/branch/main/manifest.json)。导入后可在「允许请求的域名」中追加 `ys.cxkjg.cn`（创享影视）和 `www.kanmovie.com.cn`（西瓜影视）；两者的真实首页在桌面模拟环境中均已加载。其它六项的状态见 [验证记录](docs/VALIDATION.md)。
 
-原仓库示例可以从本地 `upstream/examples/plugin-hello.js` 导入；进入插件设置填写自己的 **HTTPS MP4 地址**，保存后从浏览页进入「示例短片」。示例本身没有内置电影资源。HGhub 上游也不提供默认内容源。
+原仓库的 `examples/plugin-hello.js` 可以作为文件导入；进入插件设置填写自己的 **HTTPS MP4 地址**，保存后从浏览页进入「示例短片」。示例本身没有内置电影资源。HGhub 上游也不提供默认内容源。
 
 自定义普通视频也可使用内置测试源的「自定义 HTTPS 视频地址」设置，保存后浏览页会出现「我的视频」。HLS 需要插件返回 `format: 'hls'`，自定义地址这个设置按 MP4 使用。
 
@@ -88,25 +129,6 @@ node scripts/build.mjs --base-url https://YOUR-HOST.example/hg --host hghub_lite
 
 各代理脚本内嵌 HTML、CSS、主程序、Worker 和示例源，无运行时 CDN 依赖。页面底部仍显示 `0.2.0`。构建生成的 token 用于限制外部网页调用桥接；它是随页面分发的请求标记，不是账户密码，也不能把可信插件环境变成安全沙箱。
 
-## 开发与检查
-
-```powershell
-npm run build
-npm test
-npm run dev
-```
-
-无 npm 依赖，无需 `npm install`。浏览器预览地址为 `http://localhost:8787`；预览服务器在 Node VM 中运行与手机相同的生成脚本，并模拟代理 API。Node 网络请求使用 `--use-env-proxy`，以支持当前机器配置的环境代理。
-
-- `src/bridge.js`：共享桥接与域名授权；`src/proxy-runtime.js` 和 `src/egern-runtime.js` 适配代理 API。
-- `src/worker.js`：HPP 子集运行时。
-- `src/app.js`：移动端页面与本地数据。
-- `scripts/build.mjs`：六款代理配置和配套脚本生成器。
-- `scripts/serve.mjs`：本地模拟与安装下载服务，生产运行不需要。
-- `tests/bridge.test.mjs`：桥接边界和双平台调用参数检查。
-- `docs/ANALYSIS.md`：原项目分析、Biliverse 借鉴点、后续工作边界。
-- `docs/VALIDATION.md`：已观察到的测试结果和真机验收清单。
-
 ## 故障定位
 
 - 页面完全打不开：确认模块脚本下载成功、MITM 已开且证书受信任、Host 映射生效，且此域名未被其他更早的重写抢先匹配。
@@ -116,4 +138,4 @@ npm run dev
 - 详情正常但播放失败：先试内置 MDN MP4；检查 Safari 编码支持、媒体来源、网络规则以及是否需要 Referer/Cookie/加密变换。
 - 超时后来源不可用：重新选择来源重建 Worker。
 
-本项目为非官方移植实验。上游 HGhub 采用 PolyForm Noncommercial 1.0.0；保留原仓库许可证与来源说明，分发上游内容时遵循其许可证。本安装包未附带第三方影视内容源、账号或密钥。
+本项目为非官方移植实验。上游 HGhub 采用 PolyForm Noncommercial 1.0.0；保留原仓库许可证与来源说明，分发上游内容时遵循其许可证。本项目未附带第三方影视内容源、账号或密钥。

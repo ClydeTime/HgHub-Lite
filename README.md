@@ -97,23 +97,6 @@ host, hghub_lite.com, direct
 
 下载相对路径以重定向后的清单 URL 为准，下载后校验插件 ID 和版本。确认信任并安装插件后，它可以通过桥接访问 HTTPS 公网域名，无需逐个填写 API、子域名或重定向域名。点击插件按钮打开管理面板，可重新启用、保存设置或移除；支持多站点的插件在面板内选择线路后保存。
 
-支持 [HGhub-Plugin 订阅](https://gitea.com/WEP-56/HGhub-Plugin/raw/branch/main/manifest.json)。本次已验证看剧AI的真实游客会话及视频播放、片库的真实首页封面。站点 HTTP 403、超时及内容权限仍取决于来源服务；不保证全部来源和视频始终可用，详见 [验证记录](docs/VALIDATION.md)。
-
-### 成人控制
-
-标记 `meta.mature: true` 的内容源默认隐藏。在独立的「设置」页点击「成人控制」，再点击「我已成年，同意开启」。它控制所有已安装及以后导入的成人内容源；开启本身不会请求内容页，选择来源后才加载。
-
-关闭后立即停止所有成人内容源的 Worker，并隐藏其浏览、搜索、封面和收藏入口。收藏记录不删除，重新同意后才可显示。开关状态保存在当前 Safari 网站数据中；清除网站数据后恢复默认关闭。此开关是用户选择，不是年龄身份认证。
-
-### 是否需要配置可用域名
-
-不需要手填域名白名单，也不需要购买或部署网站。`hghub_lite.com` 是页面的虚拟入口；插件访问的 API 站点则必须实际可达，两者用途不同。逐个填写域名不是代理请求接口的必备条件；本项目将信任边界放在安装插件时的确认上，避免遗漏 `www` 子域名、动态线路和重定向目标导致误拦截。
-
-桥接仍校验 token、请求来源、HTTPS、请求大小和超时，拒绝 IP 字面量、常见内网名称及本地入口。**安装的插件可以请求任意符合上述规则的公网域名**，因此只安装你信任的代码。这些检查不是完整沙箱，也不检查 DNS 最终是否解析到私有地址；不应据此运行不可信插件。
-
-原仓库的 `examples/plugin-hello.js` 可以作为文件导入；进入插件设置填写自己的 **HTTPS MP4 地址**，保存后从首页进入「示例短片」。示例本身没有内置电影资源。HGhub 上游也不提供默认内容源。
-
-自定义普通视频也可使用内置测试源的「自定义 HTTPS 视频地址」设置，保存后首页会出现「我的视频」。HLS 需要插件返回 `format: 'hls'`，自定义地址这个设置按 MP4 使用。
 
 ## 支持范围
 
@@ -143,20 +126,6 @@ host, hghub_lite.com, direct
 | Cookie 管理接口、网页登录 | `hg.cookies` 与 `hg.webview` 尚未实现；不会读取 Safari 登录 Cookie |
 | DASH、DRM、通用视频字节变换、字幕、直播/图文/评论、云片库、自动更新 | 未实现 |
 
-媒体桥只登记播放地址与请求头，不把完整 HLS 清单放进注册请求。播放列表由代理按需获取；超过 256 KiB 的清单也能处理，上限为 2 MiB 字符。媒体可来自公网 HTTP(S) 域名，浏览器始终访问本地 HTTPS 入口，避免直接嵌入 HTTP 资源。
-
-Surge、Loon、Stash、Egern、Shadowrocket 对不带 Cookie / Authorization 的分片和 MP4 使用请求 URL / 请求头改写，由代理网络引擎转发，保留 Range 与 HEAD。Quantumult X 的 echo 返回接口不同，使用二进制响应桥接；带凭据资源也使用该通道。该通道的 progressive 请求限制为每次最多 2 MiB，要求上游正确返回 HTTP 206；单个缓冲资源检查上限 8 MiB，仍受代理脚本自身内存与执行时间限制。未做六款软件的真机连续播放验收。
-
-媒体会话存放在代理软件的 `hghub.playback`，最多 4 组、有效期 6 小时。换集、切换页面时释放当前会话；重新选集可创建新会话。Cookie / Authorization 不转交给不同 origin、HTTP 子资源或解析器插件。这个键与订阅键 `hghub.sub` 独立。
-
-网络桥关闭代理 App 全局自动 Cookie 和自动重定向。`hg.http.fetch` 默认使用当前插件 Worker 的独立 Cookie 罐：收到 Set-Cookie 后，按目标域名、路径等规则自动携带；`credentials: omit` 不读取或写入这个罐。显式 Cookie 头覆盖自动 Cookie。
-
-会话 Cookie 只在当前 Worker 内存中，重新加载来源或页面后清空；插件可重新执行来源站点提供的正常游客流程。它与 Safari Cookie、代理 App 的全局 Cookie 存储及 `hghub.sub` 订阅存储不同，不会从其他插件借用会话。只有当前来源搜索，没有聚合搜索。
-
-图片请求头按名称大小写不敏感合并。空 Referer 使用浏览器的 no-referrer；需要额外请求头或 AES-CBC 变换的封面通过二进制桥接下载，变换后以 Blob 图片显示。通用视频字节变换尚未实现。
-
-网页线路与媒体地址分开处理。只有网页时不显示空播放器；可打开来源网页，或使用自己安装并信任的匹配解析器。解析器与来源使用独立 Worker、Cookie 罐和存储，解析器不能再次返回网页形成递归链。没有匹配解析器时，本项目不会擅自拼接公共解析服务地址，也不能把付费网页自动变成直链。
-
 ## 源码与压缩脚本
 
 每种代理入口脚本同时提供两份文件。模块统一引用压缩版；可读版保留变量名、格式化代码和可逐行查看的内嵌脚本，方便审查。两者由同一份 `src/` 构建，功能相同。
@@ -168,8 +137,6 @@ Surge、Loon、Stash、Egern、Shadowrocket 对不带 Cookie / Authorization 的
 | Stash | [hghub-stash.js](dist/hghub-stash.js) | [hghub-stash.min.js](dist/hghub-stash.min.js) |
 | Egern | [hghub-egern.js](dist/hghub-egern.js) | [hghub-egern.min.js](dist/hghub-egern.min.js) |
 | Shadowrocket | [hghub-shadowrocket.js](dist/hghub-shadowrocket.js) | [hghub-shadowrocket.min.js](dist/hghub-shadowrocket.min.js) |
-
-独立示例也提供 `demo.js` / `demo.min.js`。压缩由固定版本的 Terser 在构建时完成，内嵌的主程序、Worker、订阅工具及示例插件也会压缩；手机运行时不下载构建依赖。体积记录在 [build-info.json](dist/build-info.json)。加密、Cookie、HTML 和选择器依赖由 esbuild 打入对应页面脚本与 Worker；依赖许可证内嵌于分发脚本，并汇总于 [THIRD-PARTY-NOTICES.txt](docs/THIRD-PARTY-NOTICES.txt)。
 
 ## 长期分发与修改域名
 
@@ -186,24 +153,4 @@ node scripts/build.mjs --base-url https://YOUR-HOST.example/hg --host hghub_lite
 
 各代理脚本内嵌 HTML、CSS、主程序、Worker 和示例源，无运行时 CDN 依赖。页面底部仍显示 `0.2.0`。构建生成的 token 用于限制外部网页调用桥接；它是随页面分发的请求标记，不是账户密码，也不能把可信插件环境变成安全沙箱。
 
-## 故障定位
-
-- 页面完全打不开：确认模块脚本下载成功、MITM 已开且证书受信任、代理的 Fake IP / DNS 接管有效，且此域名未被其他更早的重写抢先匹配。
-- 页面能开但桥接失败：检查右上角状态，重新加载页面以取得与当前脚本一致的 token。
-- 上游 HTTP 403 / 超时：检查代理网络和来源站点；有站点线路选项时可切换。页面不再要求手填域名。
-- 成人内容源未出现在来源列表：在设置页开启成人控制并确认。
-- 插件无法启用：点击该插件的「重新启用」重试，具体接口限制见支持范围。
-- 仍看到「域名未授权」：当前代码没有这一报错。更新模块，使脚本链接的 `?build=` 标识一并更新；确认没有重复模块抢先处理入口，然后刷新脚本与 Safari。
-- AUTH_REQUIRED：当前已支持正常 HTTP 游客 Cookie。如果来源仍要求账户登录或额度，请遵循来源要求；本项目不替代站点授权。
-- 插件缺失能力：查表判断是否在本版范围；通用 HGhub 插件不保证可直接使用。
-- 详情正常但播放失败：先试内置 MDN MP4；检查 Safari 编码支持、媒体来源、网络规则以及是否需要 Referer/Cookie/加密变换。
-- 网页线路：使用「打开来源网页」，或导入匹配该网站的 HPP 解析器；也可选择作品的其他播放线路。
-- 上游不是 HLS、媒体返回 403、请求超时：页面会保留媒体桥的具体错误。换线路或重新选集可重建会话；脚本无法修复来源关站、网络封锁或站点授权要求。
-- Quantumult X 或带凭据的 MP4 提示 Range 不受支持：该来源不能通过分段缓冲播放；可选其他线路。脚本不会尝试一次下载完整影片。
-- 超时后来源不可用：重新选择来源重建 Worker。
-
 本项目为非官方移植实验。上游 HGhub 采用 PolyForm Noncommercial 1.0.0；保留原仓库许可证与来源说明，分发上游内容时遵循其许可证。本项目未附带第三方影视内容源、账号或密钥。
-
-### PPnix HLS 修正
-
-PPnix 的 AES-128 密钥接口返回 32 字节，而已验证的分片使用前 16 字节。本项目仅对该来源的指定密钥地址做修正，通过本地 HTTPS 入口提供播放列表和 16 字节密钥，分片使用上述媒体桥。清单不再作为一个大 JSON 提交，而是按需读取。此修正经过真实分片解密验证，iPhone 真机连续播放仍待验证。详见 [验证记录](docs/VALIDATION.md)。

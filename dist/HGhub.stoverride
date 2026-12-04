@@ -17,5 +17,5 @@ http:
       timeout: 25
 script-providers:
   hghub-lite:
-    url: "https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub-stash.min.js?build=0c9472f33791"
+    url: "https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub-stash.min.js?build=763f107737d4"
     interval: 86400

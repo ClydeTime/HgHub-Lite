@@ -5,7 +5,7 @@
 DOMAIN,hghub_lite.com,DIRECT
 
 [Script]
-hghub = type=http-request, pattern=^https://hghub_lite\.com(?::443)?/, requires-body=1, max-size=1048576, timeout=25, script-path=https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub-shadowrocket.min.js?build=0c9472f33791
+hghub = type=http-request, pattern=^https://hghub_lite\.com(?::443)?/, requires-body=1, max-size=1048576, timeout=25, script-path=https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub-shadowrocket.min.js?build=763f107737d4
 
 [MITM]
 hostname = %APPEND% hghub_lite.com

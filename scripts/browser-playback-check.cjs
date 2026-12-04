@@ -17,7 +17,7 @@ async(page)=>{
     ]));
   },{sourceCode,resolverCode});
   await page.reload();
-  await page.getByRole('button',{name:/播放链路检查.*打开详情/}).click();
+  await page.getByRole('button',{name:'打开详情：播放链路检查',exact:true}).first().click();
   await page.getByRole('button',{name:'网页线路',exact:true}).click();
   await page.getByRole('link',{name:'打开来源网页'}).waitFor();
   if(await page.locator('video').isVisible())throw Error('Page stream shows empty player');
@@ -49,9 +49,10 @@ async(page)=>{
     dimensions.push(size);
   }
   await page.setViewportSize({width:390,height:844});
-  await page.getByRole('button',{name:'插件',exact:true}).click();
+  await page.getByRole('button',{name:'设置',exact:true}).click();
   if(await page.getByRole('switch').count()!==1)throw Error('Not a single global switch');
-  await page.getByRole('button',{name:/正在浏览/}).click();
+  await page.getByRole('button',{name:'首页',exact:true}).click();
+  await page.locator('#source-switch').click();
   if(await page.locator('.source-line').count()!==1)throw Error('Resolver offered as a browse source');
   return {resolver,direct,dimensions,globalSwitch:true,resolverExcludedFromSources:true};
 }

@@ -1,6 +1,6 @@
 import {createCoverLoader} from './cover-loader.js';
 import {needsConsent as needs,canBrowse as browse,assertConsent as consent} from './content-access.js';
-import {prepareHLS,streamIssue,videoError} from './playback.js';
+import {preparePlayback,streamIssue,videoError,matchingResolvers,resolverHeaders,externalURL} from './playback.js';
 import {httpsURL,parseManifest,compareVersions,checkIdentity,importBatch} from './subscriptions.js';
 const TOKEN=__HG_TOKEN__,BUILD=__HG_BUILD__;
 const $=s=>document.querySelector(s),content=$('#content'),message=$('#message');
@@ -10,6 +10,7 @@ let installed=read('plugins',[]),favorites=read('favorites',[]),active=null,view
 let adultEnabled=read('adultEnabled',false)===true;
 const needsConsent=e=>needs(e,adultEnabled),canBrowse=e=>browse(e,adultEnabled),assertConsent=e=>consent(e,adultEnabled);
 const workers=new Map();
+let stopPlayback=()=>{};
 function tell(text,error=false){message.textContent=text;message.className=error?'error':'';if(error&&$('#sheet').open){let note=$('#sheet-message');if(!note){note=el('p',undefined,{id:'sheet-message',className:'error',role:'alert'});$('#sheet-body').prepend(note);}note.textContent=text;}}
 function el(tag,text,props={}){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;Object.assign(e,props);return e;}
 function button(text,fn,primary=false){const b=el('button',text,{className:primary?'primary':''});b.onclick=()=>run(async()=>{b.disabled=true;try{await fn();}finally{b.disabled=false;}});return b;}
@@ -64,7 +65,7 @@ function renderCards(items,parent,{featured=false,pluginId=active?.entry.meta.id
 function renderLibrary(){covers.reset();content.replaceChildren(el('h2','你的收藏'));const visible=favorites.filter(f=>canBrowse(installed.find(p=>p.meta.id===f.pluginId)));if(!visible.length)return empty('还没有可显示的收藏','点影片上的书签，留到下次看。');for(const f of visible)renderCards([f],content,{pluginId:f.pluginId});}
 function empty(title,body){const box=el('div',undefined,{className:'empty'});box.append(el('h2',title),el('p',body));content.append(box);}
 async function show(next){
-  closeSheet();covers.reset();view=next;const generation=++sequence;content.querySelector('video')?.pause();content.replaceChildren();tell('');
+  stopPlayback();closeSheet();covers.reset();view=next;const generation=++sequence;content.querySelector('video')?.pause();content.replaceChildren();tell('');
   document.querySelectorAll('nav button').forEach(b=>b.dataset.view===view?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   if(view==='plugins')return pluginPage(generation);
   if(view==='library')return renderLibrary();
@@ -87,29 +88,50 @@ async function show(next){
     if(!(page.items||[]).length&&!cursor)empty('暂无内容','可尝试搜索或更换来源。');tell('');};await home();
 }
 async function detail(id){
-  assertConsent(active?.entry);
+  stopPlayback();assertConsent(active?.entry);
   const source=active,generation=++sequence,returnView=view;view='detail';tell('正在读取详情…');const data=await invoke('media.getDetail',{id});if(generation!==sequence||source!==active)return;
   covers.reset();content.querySelector('video')?.pause();content.replaceChildren(button('← 返回'+(returnView==='library'?'收藏':returnView==='search'?'搜索':'浏览'),()=>show(returnView==='detail'?'home':returnView)),el('h2',data.title),el('p',data.description||'',{className:'muted'}));tell('');
   content.append(favoriteButton({...data,id},source.entry.meta.id,true));
-  const playerArea=el('div'),choices=el('div',undefined,{className:'row'}),video=el('video',undefined,{controls:true,playsInline:true,preload:'metadata'});video.setAttribute('playsinline','');video.onerror=()=>tell(videoError(video.error),true);playerArea.append(choices,video);content.append(playerArea);let playbackSeq=0;
+  const playerArea=el('div'),choices=el('div',undefined,{className:'row'}),video=el('video',undefined,{controls:true,playsInline:true,preload:'metadata',hidden:true});video.setAttribute('playsinline','');playerArea.append(choices,video);content.append(playerArea);let playbackSeq=0,sessionId=null;
+  const release=()=>{if(sessionId){api('playback',{action:'release',id:sessionId}).catch(()=>{});sessionId=null;}};
+  stopPlayback=()=>{++playbackSeq;video.pause();video.removeAttribute('src');video.load();release();};
+  video.onerror=async()=>{if(!video.getAttribute('src')||generation!==sequence)return;const id=sessionId;let text=videoError(video.error);if(id){try{const status=await api('playback',{action:'status',id});if(status.errorDetail)text=status.errorDetail.message;}catch{}}if(generation===sequence&&id===sessionId)tell(text+'；可重新选择分集或切换线路。',true);};
   for(const list of data.playlists||[]){content.append(el('h3',list.label||'播放列表'));const episodes=el('div',undefined,{className:'episodes'});content.append(episodes);
     const add=items=>{for(const ep of items){const b=button(ep.label||ep.title||String(ep.index),async()=>{
-      const turn=++playbackSeq;video.pause();video.removeAttribute('src');video.load();choices.replaceChildren();tell('正在解析播放地址…');
+      const turn=++playbackSeq;release();video.hidden=true;video.pause();video.removeAttribute('src');video.load();choices.replaceChildren();tell('正在解析播放地址…');
       const resolved=await source.call('call',{method:'media.resolvePlayback',params:{mediaId:id,episodeId:ep.id,playlistId:list.id,reason:'play',codecs:media.codecs}});
       if(generation!==sequence||turn!==playbackSeq)return;
-      const candidates=(resolved.streams||[]).map(stream=>({stream,issue:streamIssue(stream,source.entry.meta.defaultHeaders,media.formats)}));
-      const valid=candidates.filter(c=>!c.issue).map(c=>c.stream);
-      if(!valid.length)throw Error(candidates.length?[...new Set(candidates.map(c=>c.issue))].join('；'):'来源没有返回播放地址');
-      const select=el('select',undefined,{ariaLabel:'播放清晰度'});valid.forEach((s,i)=>select.append(el('option',s.label||s.format+' '+(i+1),{value:String(i)})));
       const progressKey='progress.'+source.entry.meta.id+'.'+id+'.'+ep.id;
       let qualityTurn=0;
-      const play=async()=>{const quality=++qualityTurn,stream=valid[Number(select.value)];video.pause();video.removeAttribute('src');video.load();tell('正在准备播放…');
-        const url=stream.format==='hls'?await prepareHLS(stream,source.entry.meta.id,data=>api('fetch',data),data=>api('playback',data)):stream.url;
-        if(quality!==qualityTurn||generation!==sequence||turn!==playbackSeq)return;
-        video.src=url;video.onloadedmetadata=()=>{const t=read(progressKey,0);if(t>0&&t<video.duration-5)video.currentTime=t;};tell('');
-        try{await video.play();}catch(e){if(e.name==='NotAllowedError')tell('地址已就绪，点击播放器开始播放');else if(e.name!=='AbortError')tell(videoError(video.error),true);}
-      };
-      video.ontimeupdate=()=>{if(video.currentTime>0)write(progressKey,Math.floor(video.currentTime));};select.onchange=()=>run(play);choices.append(select);await play();
+      const present=async(info,provider,isResolver=false)=>{
+        if(generation!==sequence||turn!==playbackSeq)return;
+        const candidates=(info.streams||[]).map(stream=>({stream,issue:isResolver&&stream.kind==='page'?'解析器不能继续返回网页':streamIssue(stream,provider.entry.meta.defaultHeaders,media.formats)}));
+        const valid=candidates.filter(c=>!c.issue).map(c=>c.stream);
+        if(!valid.length)throw Error(candidates.length?[...new Set(candidates.map(c=>c.issue))].join('；'):'来源没有返回播放地址');
+        choices.replaceChildren();const select=el('select',undefined,{ariaLabel:'播放清晰度'});valid.forEach((s,i)=>select.append(el('option',s.label|| (s.kind==='page'?'网页线路':s.kind==='external'?'外部播放':s.format)+' '+(i+1),{value:String(i)})));
+        const actions=el('div',undefined,{className:'row'});choices.append(select,actions);
+        const play=async()=>{
+          const quality=++qualityTurn,stream=valid[Number(select.value)];release();video.pause();video.removeAttribute('src');video.load();video.hidden=true;actions.replaceChildren();tell('');
+          if(stream.kind==='page'||stream.kind==='external'){
+            const url=externalURL(stream.url),link=el('a','打开来源网页',{href:url,target:'_blank',rel:'noopener noreferrer',className:'primary'});actions.append(link);
+            if(stream.kind==='external'){actions.prepend(el('p','此线路需在来源网站或外部应用中播放。'));return;}
+            const resolvers=matchingResolvers(stream,installed.filter(e=>!needsConsent(e)));
+            actions.prepend(el('p',resolvers.length?'选择已安装的解析器，或打开来源网页。':'此线路返回网页，未安装匹配的解析器。可打开原网页播放，或选择其他线路。'));
+            for(const entry of resolvers)actions.append(button('使用 '+entry.meta.name,async()=>{
+              const resolver=await load(entry);if(generation!==sequence||turn!==playbackSeq||quality!==qualityTurn)return;
+              const result=await resolver.call('call',{method:'resolver.resolve',params:{url,headers:resolverHeaders(provider.entry.meta.defaultHeaders,stream.headers),reason:'play',codecs:media.codecs}});
+              if(generation===sequence&&turn===playbackSeq&&quality===qualityTurn)await present(result,resolver,true);
+            }));return;
+          }
+          tell('正在准备播放…');const prepared=await preparePlayback(stream,provider.entry,data=>api('playback',data));
+          if(quality!==qualityTurn||generation!==sequence||turn!==playbackSeq){if(prepared.id)api('playback',{action:'release',id:prepared.id}).catch(()=>{});return;}
+          if(prepared.kind){await present({streams:[prepared]},provider,isResolver);return;}
+          sessionId=prepared.id;video.hidden=false;video.src=prepared.url;
+          video.onloadedmetadata=()=>{const t=read(progressKey,0);if(t>0&&t<video.duration-5)video.currentTime=t;};tell('');
+          try{await video.play();}catch(e){if(e.name==='NotAllowedError')tell('地址已就绪，点击播放器开始播放');else if(e.name!=='AbortError'&&!video.error)tell(e.message,true);}
+        };
+        video.ontimeupdate=()=>{if(video.currentTime>0)write(progressKey,Math.floor(video.currentTime));};select.onchange=()=>run(play);await play();
+      };await present(resolved,source);
     });if(ep.locked){b.disabled=true;b.title=ep.lockReason||'不可播放';}episodes.append(b);}};add(list.episodes||[]);
     if(list.next && source.methods.includes('media.listEpisodes')){let cursor=list.next;const more=button('更多分集',async()=>{const page=await source.call('call',{method:'media.listEpisodes',params:{mediaId:id,playlistId:list.id,cursor,limit:50}});add(page.items||[]);cursor=page.next;if(!cursor)more.remove();});episodes.append(more);}
   }
@@ -126,7 +148,8 @@ async function install(code,settings={},options={}){
   if(index>=0)installed[index]=entry;else installed.push(entry);
   write('plugins',installed);if(active?.entry.meta.id===entry.meta.id)active=handle||null;
   if(options.batch){sourceOptions();return {status:entry.status,error:entry.error};}
-  if(handle){write('active',entry.meta.id);active=handle;sourceOptions();await show('home');tell('已安装 '+entry.meta.name);}
+  if(handle&&entry.meta.kind==='resolver'){sourceOptions();await show('plugins');tell('解析器已安装 '+entry.meta.name);}
+  else if(handle){write('active',entry.meta.id);active=handle;sourceOptions();await show('home');tell('已安装 '+entry.meta.name);}
   else{sourceOptions();await show('plugins');if(needsConsent(entry))tell('已安装，成人内容默认隐藏；可在插件页的统一开关中确认。');else tell('文件已保存，但不能启用：'+entry.error,true);}
 }
 async function downloadText(url,maxBytes=2097152){
@@ -200,7 +223,7 @@ async function pluginPage(generation){
   }catch(e){if(generation!==sequence)return;loading.textContent='无法读取订阅：'+(e.message||String(e));}
   for(const entry of installed){const box=el('div',undefined,{className:'panel'});box.append(el('h2',entry.meta.name),el('p',entry.meta.id+' · '+entry.meta.version,{className:'muted'}));
     if(entry.endpoints?.length){const lines=el('select',undefined,{ariaLabel:entry.meta.name+'站点线路'});for(const line of entry.endpoints)lines.append(el('option',line.label||line.url,{value:line.id}));lines.value=entry.endpointId;lines.onchange=()=>run(async()=>{entry.endpointId=lines.value;write('plugins',installed);await choose(entry.meta.id);});box.append(lines);}
-    if(!needsConsent(entry))box.append(button('重新启用',()=>choose(entry.meta.id)));
+    if(!needsConsent(entry))box.append(button('重新启用',async()=>{if(entry.meta.kind==='resolver'){await load(entry);entry.status='ready';write('plugins',installed);tell('解析器已就绪');}else await choose(entry.meta.id);}));
     else box.append(el('p','此来源的浏览、搜索、封面和收藏均已隐藏。',{className:'muted'}));
     if(entry.error)box.append(el('p','暂不兼容：'+entry.error));
     const fields=[];for(const s of entry.meta.settings||[]){const label=el('label',s.label||s.key);let input;

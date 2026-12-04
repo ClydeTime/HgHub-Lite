@@ -25,6 +25,13 @@ function host(t,fetch=()=>({status:200,data:'ok',headers:{}})){
 const meta=`export const meta={id:'fixture.source',name:'Fixture',version:'1.0.0',protocol:1,mature:true,requires:[{type:'api',name:'crypto.hmac'},{type:'api',name:'html.parse'}]};`;
 const media=`media:{getDetail(){},resolvePlayback(){}}`;
 
+test('resolver-only plugins initialize and resolve without pretending to be a media source',async t=>{
+  const call=host(t);
+  const result=await call('init',{code:`export const meta={id:'fixture.resolver',name:'Resolver',version:'1.0.0',protocol:1,kind:'resolver',matches:['*.example.com']};export default ()=>({resolver:{resolve:()=>({streams:[{format:'progressive',url:'https://cdn.example.com/test.mp4'}]})}});`});
+  assert.ok(result.methods.includes('resolver.resolve'));
+  assert.equal((await call('call',{method:'resolver.resolve',params:{url:'https://video.example.com/'}})).streams[0].format,'progressive');
+});
+
 test('required crypto/HTML APIs and mature metadata initialize and execute',async t=>{
   const call=host(t);
   await call('init',{code:meta+`export default hg=>({${media},home:{getSections:()=>({title:hg.html.parse('<b>Ready</b>').first('b').text(),hash:hg.codec.hexEncode(hg.crypto.hmac('sha256','key','data'))})}})`});

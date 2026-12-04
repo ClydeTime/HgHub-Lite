@@ -18,7 +18,8 @@ self.onmessage=async ({data:m})=>{
       meta=imported.meta;
       if(!meta || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(meta.id) || typeof meta.name!=='string' || !/^\d+\.\d+\.\d+$/.test(meta.version) || meta.protocol!==1)throw Error('插件元信息不合法；只接受 protocol: 1');
       if(m.inspect){postMessage({id:m.id,value:{meta,methods:[]}});return;}
-      if(meta.kind && meta.kind!=='source')throw Error('此版本仅支持点播源，不支持解析器');
+      if(meta.kind && !['source','resolver'].includes(meta.kind))throw Error('不支持此插件类型');
+      if(meta.kind==='resolver'&&(!Array.isArray(meta.matches)||!meta.matches.every(p=>typeof p==='string')))throw Error('解析器缺少 matches 主机列表');
       for(const r of meta.requires || [])if(r.type!=='api'||!apiNames.includes(r.name))throw Error('不支持必需能力：'+r.name);
       settings={};for(const s of meta.settings||[])settings[s.key]=s.default;
       Object.assign(settings,m.settings||{});
@@ -61,7 +62,8 @@ self.onmessage=async ({data:m})=>{
         }}
       };
       plugin=await imported.default(hg);
-      if(typeof plugin?.media?.getDetail!=='function'||typeof plugin?.media?.resolvePlayback!=='function')throw Error('缺少 media.getDetail / resolvePlayback');
+      if(meta.kind==='resolver'){if(typeof plugin?.resolver?.resolve!=='function')throw Error('缺少 resolver.resolve');}
+      else if(typeof plugin?.media?.getDetail!=='function'||typeof plugin?.media?.resolvePlayback!=='function')throw Error('缺少 media.getDetail / resolvePlayback');
       let endpoints=[];if(plugin.endpoints){endpoints=await plugin.endpoints.list({refresh:false},{requestId:String(m.id),deadline:Date.now()+20000,signal:new AbortController().signal});if(!Array.isArray(endpoints)||!endpoints.length)throw Error('插件未提供可用线路');const ids=new Set();for(const e of endpoints){if(!e||typeof e.id!=='string'||!e.id||ids.has(e.id)||typeof e.url!=='string')throw Error('线路 ID / URL 无效或重复');ids.add(e.id);const u=new URL(e.url);if(u.protocol!=='https:'||u.origin!==e.url||u.username||u.password)throw Error('线路必须是 HTTPS origin');}endpoint=endpoints.find(e=>e.id===m.endpointId)||endpoints[0];plugin=await imported.default(hg);}
       const methods=[];for(const [space,obj] of Object.entries(plugin))if(obj && typeof obj==='object')for(const [name,fn] of Object.entries(obj))if(typeof fn==='function')methods.push(space+'.'+name);
       value={meta,methods,endpoints,endpointId:endpoint?.id};

@@ -30,6 +30,8 @@ for(const [file,type] of [['index.html','text/html'],['style.css','text/css'],['
   assets['/'+file]={body:js?await formatJS(body):body,type:type+'; charset=utf-8'};
   minAssets['/'+file]={body:js?await shrinkJS(body):body,type:type+'; charset=utf-8'};
 }
+const mediaBundle=await build({entryPoints:['src/media-bridge.js'],bundle:true,write:false,metafile:true,format:'iife',globalName:'HGMedia',platform:'browser',target:'es2020',legalComments:'inline'});
+for(const path of Object.keys(mediaBundle.metafile.inputs)){const root=path.match(/^node_modules\/(?:@[^/]+\/)?[^/]+/)?.[0];if(root)bundledPackages.add(root);}
 const notices=[];
 for(const path of [...bundledPackages].sort()){
   const pkg=JSON.parse(await readFile(path+'/package.json','utf8'));
@@ -45,7 +47,7 @@ const assetSource='{\n'+Object.entries(assets).map(([path,{type,body}])=>'  '+JS
 const banner='/*! HGhub Lite — evolved from https://github.com/Minireel/HGhub; see README.md and docs/HGhub-LICENSE.txt. */\n'+'/*! Bundled dependency licenses:\n'+dependencyNotices.replace(/\*\//g,'* /')+'*/\n';
 const configLine='const HG_CONFIG='+JSON.stringify(config)+';\n';
 const alias='\nHG_ASSETS["/"] = HG_ASSETS["/index.html"];\n';
-const bridge=await readFile('src/bridge.js','utf8');
+const bridge=mediaBundle.outputFiles[0].text+'\n'+await readFile('src/bridge.js','utf8');
 const runtime=await readFile('src/proxy-runtime.js','utf8');
 const adapters={
   'hghub.js':runtime+"\nrunHG(typeof $loon !== 'undefined' ? 'Loon' : 'Surge');\n",

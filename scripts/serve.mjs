@@ -1,5 +1,6 @@
 // Local acceptance harness; production runs the same script inside Surge/Loon.
 import http from 'node:http';
+import {Readable} from 'node:stream';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -18,6 +19,11 @@ const server=http.createServer(async(req,res)=>{
   const client=Object.fromEntries(['get','head','post','put','patch','delete'].map(method=>[method,async(options,callback)=>{
     try{const r=await fetch(options.url,{method:method.toUpperCase(),headers:options.headers,body:options.body,redirect:'manual',signal:AbortSignal.timeout(options.timeout*1000)});callback(null,{status:r.status,headers:{...Object.fromEntries(r.headers),'set-cookie':r.headers.getSetCookie()}},options['binary-mode']?new Uint8Array(await r.arrayBuffer()):await r.text());}catch(e){callback(e.message);}
   }]));
-  vm.runInNewContext(script,{$request:{url:'https://'+host+req.url,method:req.method,headers:{...req.headers,...(req.headers.origin?{origin:'https://'+host}:{})},body:Buffer.concat(chunks).toString()},$persistentStore:{read:k=>store.get(k)||null,write:(v,k)=>{store.set(k,v);return true;}},$httpClient:client,setTimeout,clearTimeout,console,$done:({response:r})=>{res.writeHead(r.status,r.headers);res.end(r.body);}}, {timeout:2000});
+  vm.runInNewContext(script,{$request:{url:'https://'+host+req.url,method:req.method,headers:{...req.headers,...(req.headers.origin?{origin:'https://'+host}:{})},body:Buffer.concat(chunks).toString()},$persistentStore:{read:k=>store.get(k)||null,write:(v,k)=>{store.set(k,v);return true;}},$httpClient:client,setTimeout,clearTimeout,console,$done:async out=>{
+    if(out.response){res.writeHead(out.response.status,out.response.headers);return res.end(out.response.body);}
+    const controller=new AbortController();res.on('close',()=>controller.abort());
+    try{const r=await fetch(out.url,{method:req.method,headers:out.headers,signal:controller.signal});const headers=Object.fromEntries(r.headers);delete headers['content-encoding'];delete headers['transfer-encoding'];res.writeHead(r.status,headers);if(!r.body)return res.end();Readable.fromWeb(r.body).on('error',e=>{if(!res.destroyed)res.destroy(e);}).pipe(res);}
+    catch(e){if(!res.headersSent)res.writeHead(502);res.end(e.name==='AbortError'?'':e.message);}
+  }}, {timeout:3000});
 });
 server.listen(port,'0.0.0.0',()=>console.log(`Preview http://localhost:${port}\nLAN installation http://<PC-LAN-IP>:${port}/download/HGhub.sgmodule or HGhub.plugin\nServer is only needed for preview and initial script download.`));

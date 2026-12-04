@@ -124,14 +124,15 @@ host, hghub_lite.com, direct
 | 分页 | 首页分区分页、搜索结果分页、`media.listEpisodes`；未实现分区内 `home.listSection` |
 | 设置 | text/password/switch/number/select；浏览器本地存储 |
 | 插件存储 | JSON 子集；get/set/delete/keys/clear、TTL；每插件约 1 MiB 字符计数限制，非 HPP 完整字节配额 |
-| 网络 | HTTPS；GET/HEAD/POST/PUT/PATCH/DELETE；文本/JSON/bytes；query、JSON/form body、显式请求头 |
+| 网络 | 插件 API 使用 HTTPS 公网域名，支持有效的非默认端口；GET/HEAD/POST/PUT/PATCH/DELETE；文本/JSON/bytes；query、JSON/form body、显式请求头 |
 | 封面 | 普通图片、空 Referer、自定义请求头；AES-CBC（PKCS7 / 无填充）图片变换。延迟加载，桥接并发 2，每张最多 2 MiB |
 | 重定向 | 插件 API 的 GET/HEAD 手动跟随，最多 5 次；逐跳检查 HTTPS 与主机名；跨 origin 去掉 Cookie/Authorization |
 | 收藏、续播 | 保存在当前 Safari 网站数据中；清除网站数据会丢失 |
-| MP4 | 无特殊请求头的 HTTPS progressive 流，浏览器原生播放 |
-| HLS | Safari 原生 HLS；只支持不需要额外媒体请求头/变换的流；尚未真机验收 |
+| MP4 | progressive 流通过媒体桥播放；支持请求头与 Range。误标为视频的 HTML 响应会转为网页入口 |
+| HLS | Safari 原生 HLS；播放列表按需获取并重写子列表、音轨、密钥、初始化段、分片地址；尚未真机验收 |
 | 请求预算 | 代理单跳最多 15 秒；Worker 调用和初始化均最多 20 秒；超时终止 Worker |
-| 视频防盗链头 | 暂不支持。带 `defaultHeaders` / `stream.headers` 的流会明确拒绝，不会假装设置成功 |
+| 视频请求头 | 合并 `defaultHeaders` / `stream.headers`，按名称大小写不敏感覆盖；媒体通过本地 HTTPS 入口交给代理转发 |
+| 网页线路 / 解析器 | `kind: page` 提供打开原网页及已安装解析器选项；支持 `meta.kind: resolver`、`matches`、`resolver.resolve`。不内置第三方解析服务 |
 | Rust 沙箱、QuickJS | 未移植；浏览器 Worker **不满足完整 HPP 安全隔离要求**，只运行可信插件 |
 | 摘要 / HMAC / codec | 同步 MD5、SHA-1、SHA-256、SHA-512、HMAC；随机数、UUID、UTF-8、hex、base64、TextDecoder 字符集解码 |
 | HTML 解析 | htmlparser2 + CSS 选择器、`:has()` 与节点查询；不执行脚本或加载子资源。不是完整 HTML5 树构建及 HPP 节点生命周期实现 |
@@ -139,15 +140,21 @@ host, hghub_lite.com, direct
 | 请求 retry / cache | GET/HEAD 对网络错误和 5xx 最多重试 2 次；仍受总时限约束。cache 提示不缓存，返回实时响应 |
 | HTTP Cookie 会话 | 每个插件 Worker 独立 Cookie 罐；处理 Set-Cookie、域名、路径、过期和 Secure；支持 credentials: include / omit |
 | Cookie 管理接口、网页登录 | `hg.cookies` 与 `hg.webview` 尚未实现；不会读取 Safari 登录 Cookie |
-| 解析器、DASH、DRM、视频分片/自定义插件资源变换、字幕、直播/图文/评论、云片库、自动更新 | 未实现 |
+| DASH、DRM、通用视频字节变换、字幕、直播/图文/评论、云片库、自动更新 | 未实现 |
 
-不会把视频字节装进 `$httpClient` 再逐片转发。视频仍由 Safari 经正常代理规则直接拉取，这避免了把大文件塞进短时脚本内存，但也意味着本版无法处理特殊视频请求头。
+媒体桥只登记播放地址与请求头，不把完整 HLS 清单放进注册请求。播放列表由代理按需获取；超过 256 KiB 的清单也能处理，上限为 2 MiB 字符。媒体可来自公网 HTTP(S) 域名，浏览器始终访问本地 HTTPS 入口，避免直接嵌入 HTTP 资源。
+
+Surge、Loon、Stash、Egern、Shadowrocket 对不带 Cookie / Authorization 的分片和 MP4 使用请求 URL / 请求头改写，由代理网络引擎转发，保留 Range 与 HEAD。Quantumult X 的 echo 返回接口不同，使用二进制响应桥接；带凭据资源也使用该通道。该通道的 progressive 请求限制为每次最多 2 MiB，要求上游正确返回 HTTP 206；单个缓冲资源检查上限 8 MiB，仍受代理脚本自身内存与执行时间限制。未做六款软件的真机连续播放验收。
+
+媒体会话存放在代理软件的 `hghub.playback`，最多 4 组、有效期 6 小时。换集、切换页面时释放当前会话；重新选集可创建新会话。Cookie / Authorization 不转交给不同 origin、HTTP 子资源或解析器插件。这个键与订阅键 `hghub.sub` 独立。
 
 网络桥关闭代理 App 全局自动 Cookie 和自动重定向。`hg.http.fetch` 默认使用当前插件 Worker 的独立 Cookie 罐：收到 Set-Cookie 后，按目标域名、路径等规则自动携带；`credentials: omit` 不读取或写入这个罐。显式 Cookie 头覆盖自动 Cookie。
 
 会话 Cookie 只在当前 Worker 内存中，重新加载来源或页面后清空；插件可重新执行来源站点提供的正常游客流程。它与 Safari Cookie、代理 App 的全局 Cookie 存储及 `hghub.sub` 订阅存储不同，不会从其他插件借用会话。只有当前来源搜索，没有聚合搜索。
 
-图片请求头按名称大小写不敏感合并。空 Referer 使用浏览器的 no-referrer；需要额外请求头或 AES-CBC 变换的封面通过二进制桥接下载，变换后以 Blob 图片显示。视频仍不经过此封面通道，特殊视频请求头和分片变换未实现。
+图片请求头按名称大小写不敏感合并。空 Referer 使用浏览器的 no-referrer；需要额外请求头或 AES-CBC 变换的封面通过二进制桥接下载，变换后以 Blob 图片显示。通用视频字节变换尚未实现。
+
+网页线路与媒体地址分开处理。只有网页时不显示空播放器；可打开来源网页，或使用自己安装并信任的匹配解析器。解析器与来源使用独立 Worker、Cookie 罐和存储，解析器不能再次返回网页形成递归链。没有匹配解析器时，本项目不会擅自拼接公共解析服务地址，也不能把付费网页自动变成直链。
 
 ## 源码与压缩脚本
 
@@ -189,10 +196,13 @@ node scripts/build.mjs --base-url https://YOUR-HOST.example/hg --host hghub_lite
 - AUTH_REQUIRED：当前已支持正常 HTTP 游客 Cookie。如果来源仍要求账户登录或额度，请遵循来源要求；本项目不替代站点授权。
 - 插件缺失能力：查表判断是否在本版范围；通用 HGhub 插件不保证可直接使用。
 - 详情正常但播放失败：先试内置 MDN MP4；检查 Safari 编码支持、媒体来源、网络规则以及是否需要 Referer/Cookie/加密变换。
+- 网页线路：使用「打开来源网页」，或导入匹配该网站的 HPP 解析器；也可选择作品的其他播放线路。
+- 上游不是 HLS、媒体返回 403、请求超时：页面会保留媒体桥的具体错误。换线路或重新选集可重建会话；脚本无法修复来源关站、网络封锁或站点授权要求。
+- Quantumult X 或带凭据的 MP4 提示 Range 不受支持：该来源不能通过分段缓冲播放；可选其他线路。脚本不会尝试一次下载完整影片。
 - 超时后来源不可用：重新选择来源重建 Worker。
 
 本项目为非官方移植实验。上游 HGhub 采用 PolyForm Noncommercial 1.0.0；保留原仓库许可证与来源说明，分发上游内容时遵循其许可证。本项目未附带第三方影视内容源、账号或密钥。
 
 ### PPnix HLS 修正
 
-PPnix 的 AES-128 密钥接口返回 32 字节，而已验证的分片使用前 16 字节。本项目仅对该来源的指定密钥地址做修正，通过本地 HTTPS 入口提供播放列表和 16 字节密钥，视频分片仍直接访问来源 CDN。临时记录保存在代理软件的 `hghub.playback`，最多 4 组、有效期 6 小时；过期后重新点击分集。不会更改 `hghub.sub`。此修正经过分片解密验证，iPhone 真机连续播放仍待验证。
+PPnix 的 AES-128 密钥接口返回 32 字节，而已验证的分片使用前 16 字节。本项目仅对该来源的指定密钥地址做修正，通过本地 HTTPS 入口提供播放列表和 16 字节密钥，分片使用上述媒体桥。清单不再作为一个大 JSON 提交，而是按需读取。此修正经过真实分片解密验证，iPhone 真机连续播放仍待验证。详见 [验证记录](docs/VALIDATION.md)。

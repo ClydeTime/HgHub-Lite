@@ -26,6 +26,8 @@ for(const variant of ['source','min']) for(const [app,baseFile] of Object.entrie
     const script=file==='hghub.js'?source:await readFile(new URL('../dist/'+file,import.meta.url),'utf8');
     const egern=app==='Egern',qx=app==='Quantumult X',store=new Map(),calls=[];
     const execute=egern?(await import('data:text/javascript;base64,'+Buffer.from(script).toString('base64'))).default:null;
+    const mediaText='#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="https://www.ppnix.com/info/m3u8/key"\n'+('#EXTINF:6,\nhttps://cdn.example.com/'+ 's'.repeat(90)+'.ts\n').repeat(3000)+'#EXT-X-ENDLIST';
+    const mediaResponse=url=>({status:200,headers:{'Content-Type':url.endsWith('/key')?'application/octet-stream':'application/vnd.apple.mpegurl'},body:url.endsWith('/key')?Uint8Array.from({length:32},(_,i)=>i):url.endsWith('.ts')?Uint8Array.of(0,255,128):mediaText});
     const plainHeaders={Location:'/next','Set-Cookie':'sid=guest; Expires=Wed, 09 Jun 2038 10:18:14 GMT, second=two; Path=/','X-Upstream':'yes'};
     const read=key=>store.get(key)??null,write=(value,key)=>{store.set(key,value);return true;};
     const run=async(path,body,origin=config.host,protocol='https')=>{
@@ -34,16 +36,16 @@ for(const variant of ['source','min']) for(const [app,baseFile] of Object.entrie
       if(egern){
         return execute({request:{...req,headers:new Headers(req.headers),text:async()=>req.body},
           storage:{get:read,set:(key,value)=>write(value,key)},respond:value=>value,
-          http:{post:async(url,options)=>{calls.push({url,...options});return new Response(JSON.parse(req.body).binary?Uint8Array.of(0,255,128):'ok',{status:302,headers:plainHeaders});}}});
+          http:{get:async(url)=>{const r=mediaResponse(url);return new Response(r.body,{status:r.status,headers:r.headers});},post:async(url,options)=>{calls.push({url,...options});return new Response(JSON.parse(req.body).binary?Uint8Array.of(0,255,128):'ok',{status:302,headers:plainHeaders});}}});
       }
       return new Promise(resolve=>{
-        const ctx={$request:req,setTimeout,clearTimeout,$done:out=>resolve(qx?out:out.response)};
+        const ctx={$request:req,setTimeout,clearTimeout,$done:out=>resolve(qx?out:out.response||out)};
         if(qx){
           ctx.$prefs={valueForKey:read,setValueForKey:write};
-          ctx.$task={fetch:async options=>{calls.push(options);return {statusCode:302,headers:plainHeaders,body:'ok',bodyBytes:Uint8Array.of(0,255,128).buffer};}};
+          ctx.$task={fetch:async options=>{if(options.method==='GET'){const r=mediaResponse(options.url);return {statusCode:r.status,headers:r.headers,body:typeof r.body==='string'?r.body:undefined,bodyBytes:typeof r.body!=='string'?r.body.buffer:undefined};}calls.push(options);return {statusCode:302,headers:plainHeaders,body:'ok',bodyBytes:Uint8Array.of(0,255,128).buffer};}};
         }else{
           ctx.$persistentStore={read,write};
-          ctx.$httpClient={post:(options,done)=>{calls.push(options);done(null,{status:302,headers:plainHeaders},options['binary-mode']?Uint8Array.of(9,0,255,128,9).subarray(1,4):'ok');}};
+          ctx.$httpClient={get:(options,done)=>{const r=mediaResponse(options.url);done(null,{status:r.status,headers:r.headers},r.body);},post:(options,done)=>{calls.push(options);done(null,{status:302,headers:plainHeaders},options['binary-mode']?Uint8Array.of(9,0,255,128,9).subarray(1,4):'ok');}};
         }
         if(app==='Loon')ctx.$loon={};
         vm.runInNewContext(script,ctx);
@@ -54,12 +56,19 @@ for(const variant of ['source','min']) for(const [app,baseFile] of Object.entrie
     assert.equal(status(await run('/',undefined,'other.example.com')),404);
     assert.equal(status(await run('/',undefined,config.host,'http')),404);
     assert.deepEqual(JSON.parse((await run('/api/status')).body),{app,version:'0.2.0',build:config.build});
-    const playbackId='a'.repeat(32),key=Array.from({length:16},(_,i)=>i*17);
-    assert.equal(status(await run('/api/playback',{id:playbackId,playlist:'#EXTM3U\n#EXT-X-ENDLIST',keys:[key]})),200);
-    assert.equal((await run('/media/'+playbackId+'/index.m3u8')).body,'#EXTM3U\n#EXT-X-ENDLIST');
-    const keyResponse=await run('/media/'+playbackId+'/key-0');
+    const playbackId='a'.repeat(32),key=Array.from({length:16},(_,i)=>i);
+    assert.equal(status(await run('/api/playback',{action:'create',id:playbackId,pluginId:'local.ppnix',stream:{url:'https://www.ppnix.com/list.m3u8',format:'hls',headers:{Referer:'https://source.example.com/'}}})),200);
+    const manifest=(await run('/media/'+playbackId+'/root')).body;
+    assert.ok(manifest.length>262144);assert.ok(store.get('hghub.playback').length<2048);
+    const keyPath=/URI="([^"]+)"/.exec(manifest)[1];
+    const keyResponse=await run(keyPath);
     assert.deepEqual(Array.from(new Uint8Array(qx?keyResponse.bodyBytes:keyResponse.body)),key);
-    assert.equal(status(await run('/media/'+playbackId+'/key-9')),404);
+    const segment=manifest.split('\n').find(l=>l.startsWith('/media/'));
+    const forwarded=await run(segment);
+    if(qx){assert.equal(status(forwarded),200);assert.deepEqual(Array.from(new Uint8Array(forwarded.bodyBytes)),[0,255,128]);}
+    else{assert.match(forwarded.url,/^https:\/\/cdn.example.com/);assert.equal(forwarded.headers.referer,'https://source.example.com/');assert.equal(forwarded.headers.Host,'cdn.example.com');assert.equal(forwarded.headers['x-hg-token'],undefined);}
+    assert.equal(status(await run('/api/playback',{action:'release',id:playbackId})),200);
+    assert.equal(status(await run('/media/'+playbackId+'/root')),404);
     const saved={url:'https://api.example.com/manifest.json',name:'已刷新',lastChecked:100};
     const second={url:'https://other.example.com/manifest.json',name:'另一个订阅',lastChecked:25};
     const list=async()=>JSON.parse((await run('/api/subscriptions')).body).subscriptions;

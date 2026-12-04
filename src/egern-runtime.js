@@ -21,5 +21,5 @@ export default async function(ctx) {
       return {status:res.status,headers:headerObject(res.headers,['location','content-type','set-cookie']),setCookies,body:binary?await res.arrayBuffer():await res.text(),url:res.url};
     }
   });
-  return ctx.respond(response);
+  return response.forward||ctx.respond(response);
 }

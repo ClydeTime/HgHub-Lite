@@ -20,9 +20,10 @@ function runHG(app) {
     return {status:res.statusCode,headers:res.headers,body:binary?res.bodyBytes:res.body,url:res.url};
   }:callbackTransport(app==='Loon');
   return handleHG($request,{app,store,send}).then(response=>{
+    if(response.forward)return $done(response.forward);
     if (qx) {
-      const reason={200:'OK',400:'Bad Request',403:'Forbidden',404:'Not Found',405:'Method Not Allowed',413:'Content Too Large'}[response.status];
-      if(typeof response.body!=='string'){response.bodyBytes=response.body.buffer;delete response.body;}
+      const reason={200:'OK',206:'Partial Content',416:'Range Not Satisfiable',502:'Bad Gateway',400:'Bad Request',403:'Forbidden',404:'Not Found',405:'Method Not Allowed',413:'Content Too Large'}[response.status];
+      if(typeof response.body!=='string'){response.bodyBytes=response.body.buffer.slice(response.body.byteOffset,response.body.byteOffset+response.body.byteLength);delete response.body;}
       return $done({...response,status:`HTTP/1.1 ${response.status} ${reason}`});
     }
     return $done({response});

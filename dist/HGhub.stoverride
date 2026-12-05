@@ -22,5 +22,5 @@ http:
       timeout: 25
 script-providers:
   pps-live:
-    url: "https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub.min.js?build=df06e5f01b3e"
+    url: "https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub.min.js?build=583e5ca63383"
     interval: 86400

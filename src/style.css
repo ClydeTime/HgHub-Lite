@@ -32,7 +32,7 @@ p{line-height:1.7;overflow-wrap:anywhere}.muted,small{color:var(--muted)}
 .source-switch strong{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .source-switch svg{width:16px;height:16px}
 #message{color:var(--accent);font-size:13px;margin:12px 0}#message:empty{display:none}#message.error,.error{color:var(--error)}
-#plugin-note{font-size:13px;color:var(--muted);margin:-4px 0 20px}
+#plugin-note{margin-left:auto;text-align:right}
 nav{position:fixed;inset:auto 0 0;z-index:5;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;border-top:1px solid var(--line);background:var(--nav);backdrop-filter:blur(16px);padding:6px max(8px,calc((100% - 560px)/2)) calc(6px + env(safe-area-inset-bottom))}
 .detail-actions{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .description-clamped{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}

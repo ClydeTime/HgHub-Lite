@@ -8,7 +8,7 @@ async(page)=>{
   await page.waitForFunction(()=>document.querySelector('#connection').textContent==='Surge');
   assert(await theme()==='light','Default must follow system light theme');
   assert(await page.locator('#footer-credit').innerText()==='PPS @ '+new Date().getFullYear()+' Surge','Footer identity');
-  assert(await page.locator('footer > *').count()===1,'Footer must only contain the left identity');
+  assert(await page.locator('footer > #footer-credit').count()===1,'Footer left identity missing');
   await page.getByRole('button',{name:'我的',exact:true}).click();
   assert(!await page.locator('#plugin-note').isVisible(),'Content note outside plugin page');
   assert(await page.getByRole('button',{name:'自动',exact:true}).getAttribute('aria-pressed')==='true','Default mode');
@@ -35,7 +35,8 @@ async(page)=>{
     assert(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth),'Theme controls overflow '+width);
   }
   await page.getByRole('button',{name:'插件',exact:true}).click();
-  assert(await page.locator('#plugin-note').isVisible(),'Plugin header note missing');
+  assert(await page.locator('footer > #plugin-note').isVisible(),'Plugin footer note missing');
+  assert(await page.locator('#plugin-note').evaluate(note=>note.getBoundingClientRect().left>document.querySelector('#footer-credit').getBoundingClientRect().right),'Plugin note must be on the right');
   await page.getByRole('button',{name:'首页',exact:true}).click();
   assert(!await page.locator('#plugin-note').isVisible(),'Home must not show plugin note');
   assert(!await page.locator('#connection').innerText().then(text=>text.includes('已连接')),'Connection label not simplified');

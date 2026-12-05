@@ -334,7 +334,6 @@ function saveSubscription(url,manifest){return api('subscriptions',{action:'save
 async function refreshSubscription(url){const result=await downloadText(url,1048576);const manifest=parseManifest(result.text.replace(/^\uFEFF/,''),result.url);await saveSubscription(url,manifest);previewSubscription(manifest,url);}
 function previewSubscription(manifest,url){
   stopPlayback();closeSheet();covers.reset();++sequence;view='plugins';updateShell();window.scrollTo(0,0);content.replaceChildren();tell('');
-  $('#plugin-note').hidden=true;
   content.append(button('← 返回插件',()=>show('plugins')),el('h2',manifest.name));
   const info=el('details',undefined,{className:'subscription-info'});info.append(el('summary','订阅信息'),el('p',manifest.description),el('p',url,{className:'muted'}));content.append(info);
   const picks=[],grid=el('div',undefined,{className:'plugin-grid subscription-picks'});content.append(grid);

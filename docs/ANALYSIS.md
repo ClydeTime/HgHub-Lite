@@ -21,7 +21,7 @@ HPP 插件是一个 JS ES module，导出 `meta` 与 `default(hg)`。宿主提�
 ## 采用的链路
 
 ```text
-Safari → https://hghub_lite.com/
+Safari → https://hghub.com/
        → 代理软件的 HTTP 请求脚本
        → $done({response: {status, headers, body}}) 返回内嵌页面
 

@@ -1,14 +1,14 @@
 {
-  "version": "0.3.0",
-  "build": "d383fc42cbd2",
-  "host": "hghub_lite.com",
+  "version": "0.4.0",
+  "build": "1a7923e95aa1",
+  "host": "hghub.com",
   "remoteScripts": true,
-  "scriptBytes": 407326,
+  "scriptBytes": 409740,
   "artifacts": {
     "hghub.js": {
-      "sourceBytes": 670182,
+      "sourceBytes": 674574,
       "minFile": "hghub.min.js",
-      "minBytes": 407326
+      "minBytes": 409740
     }
   }
 }

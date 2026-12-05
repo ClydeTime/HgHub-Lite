@@ -5,7 +5,7 @@ async(page)=>{
   await page.goto(base);
   const sourceCode=`export const meta={id:'fixture.media',name:'播放验收',version:'1.0.0',protocol:1,defaultHeaders:{Referer:'https://example.com/'}};
     export default ()=>({home:{getSections:()=>({items:[{title:'测试片段',items:[{id:'one',title:'播放链路检查'}]}]})},media:{
-    getDetail:()=>({id:'one',title:'播放链路检查',playlists:[{id:'main',episodes:[{id:'page',label:'网页线路'},{id:'video',label:'直接视频'},{id:'none',label:'无匹配解析器'},{id:'html',label:'误标网页'}]}]}),
+    getDetail:()=>({id:'one',title:'播放链路检查',description:'影片描述。'.repeat(120),playlists:[{id:'main',episodes:[{id:'page',label:'网页线路'},{id:'video',label:'直接视频'},{id:'none',label:'无匹配解析器'},{id:'html',label:'误标网页'}]}]}),
     resolvePlayback:({episodeId})=>({streams:[episodeId==='html'?{format:'progressive',url:'https://example.com/'}:episodeId==='video'?{format:'progressive',url:'${videoURL}'}:{kind:'page',url:episodeId==='none'?'https://unmatched.example.com/':'https://example.com/watch',headers:{Cookie:'secret'}}]})}});`;
   const resolverCode=`export const meta={id:'fixture.resolver',name:'测试解析器',version:'1.0.0',protocol:1,kind:'resolver',matches:['example.com']};
     export default ()=>({resolver:{resolve:({url,headers})=>{if(url!=='https://example.com/watch'||headers.cookie||headers.authorization)throw Error('Resolver contract failed');return {streams:[{url:'${videoURL}',format:'progressive',headers:{Referer:'https://example.com/'}}]};}}});`;
@@ -18,7 +18,14 @@ async(page)=>{
   },{sourceCode,resolverCode});
   await page.reload();
   await page.getByRole('button',{name:'打开详情：播放链路检查',exact:true}).first().click();
+  await page.setViewportSize({width:390,height:844});
+  const description=page.locator('#film-description');
+  if(!await description.evaluate(e=>e.scrollHeight>e.clientHeight))throw Error('Description not collapsed');
+  await page.getByRole('button',{name:'展开简介'}).click();
+  if(await description.evaluate(e=>e.scrollHeight>e.clientHeight+1))throw Error('Description not expanded');
+  await page.getByRole('button',{name:'收起简介'}).click();
   await page.getByRole('button',{name:'网页线路',exact:true}).click();
+  if(await page.getByRole('button',{name:'上一集',exact:true}).isVisible())throw Error('Previous shown on first episode');
   await page.getByRole('link',{name:'打开来源网页'}).waitFor();
   if(await page.locator('video').isVisible())throw Error('Page stream shows empty player');
   await page.setViewportSize({width:390,height:844});
@@ -39,6 +46,14 @@ async(page)=>{
   await page.locator('video').evaluate(v=>{v.currentTime=v.duration-0.25;});
   await page.getByText(/未安装匹配的解析器/).waitFor();
   if(await page.locator('video').isVisible())throw Error('Unsupported page displays player');
+  await page.getByRole('button',{name:'上一集',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('video')?.getAttribute('src')?.startsWith('/media/'));
+  const controlRow=await page.locator('.playback-controls').evaluate(e=>{
+    const boxes=[...e.children].filter(n=>!n.hidden).map(n=>n.getBoundingClientRect());
+    return boxes.every(b=>Math.abs(b.top-boxes[0].top)<4);
+  });
+  if(!controlRow)throw Error('Playback controls not aligned');
+  await page.screenshot({path:'output/playwright/playback-040.png'});
   await page.getByRole('button',{name:'误标网页',exact:true}).click();
   await page.getByRole('link',{name:'打开来源网页'}).waitFor();
   if(await page.locator('video').isVisible())throw Error('Mislabeled HTML shows empty player');

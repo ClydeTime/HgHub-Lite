@@ -24,7 +24,7 @@ self.onmessage=async ({data:m})=>{
       settings={};for(const s of meta.settings||[])settings[s.key]=s.default;
       Object.assign(settings,m.settings||{});
       let endpoint=null;const session=createSession();
-      const hg={PluginError,env:{protocol:'1.0.0',app:{name:'HG Proxy Lite (partial HPP)',version:'0.3.0'},plugin:{id:meta.id,version:meta.version},platform:'ios',locale:'zh-CN',features:[],media:m.media},
+      const hg={PluginError,env:{protocol:'1.0.0',app:{name:'HG Proxy Lite (partial HPP)',version:'0.4.0'},plugin:{id:meta.id,version:meta.version},platform:'ios',locale:'zh-CN',features:[],media:m.media},
         settings:{get:key=>settings[key],getAll:()=>({...settings})},
         storage:Object.fromEntries(['get','set','delete','clear','keys'].map(op=>[op,(...args)=>rpc('storage',{op,args})])),
         endpoint:{get current(){return endpoint;},url:path=>{if(!endpoint)throw Error('没有可用线路');if(!/^\/(?!\/)/.test(path)||path.includes('\\'))throw Error('线路路径必须是同源绝对路径');const url=new URL(path,endpoint.url);if(url.origin!==endpoint.url)throw Error('线路路径跨域');return url.href;}},log:console,

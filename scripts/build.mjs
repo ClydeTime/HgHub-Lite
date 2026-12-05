@@ -6,7 +6,7 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('..',import.meta.url)));
 const args=process.argv.slice(2),get=(name,fallback)=>args.includes(name)?args[args.indexOf(name)+1]:fallback;
-const host=get('--host','hghub_lite.com'),base=get('--base-url','');
+const host=get('--host','hghub.com'),base=get('--base-url','');
 // Allow underscores in the first label of the local proxy hostname only.
 if(!/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9_-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(host))throw Error('Invalid --host');
 if(base && !/^https?:\/\//.test(base))throw Error('--base-url must be HTTP(S)');

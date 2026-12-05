@@ -69,6 +69,11 @@ async(page)=>{
       await page.getByRole('searchbox').fill('关键字');
       await page.locator('.search-form button').click();
       const matches=page.getByRole('button',{name:'打开详情：关键字 搜索结果'});
+      for(let i=0;i<6&&await matches.count()<6;i++){
+        await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
+        await page.waitForFunction(()=>!document.querySelector('#message').textContent);
+        await page.waitForTimeout(100);
+      }
       await matches.nth(5).waitFor();
       await page.locator('summary').click();
       await page.getByLabel('当前插件',{exact:true}).check();
@@ -79,12 +84,14 @@ async(page)=>{
       await page.getByLabel('片库一',{exact:true}).check();
       await page.getByLabel('片库二',{exact:true}).check();
       await page.locator('.search-form button').click();
+      if(await matches.count()<2)await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
       await matches.nth(1).waitFor();
       assert(await matches.count()===2,'Multi-source search');
     }
     if(view==='settings'){
       assert(await page.locator('#my-favorites .media-card').count()===1,'Favorite missing');
       await page.getByRole('heading',{name:'观看历史'}).waitFor();
+      assert(await page.locator('#content > :last-child').getAttribute('class')==='consent-row','Adult control is not last');
       await page.getByRole('button',{name:'取消收藏影片 1',exact:true}).click();
       await page.getByText('暂无收藏',{exact:true}).waitFor();
       await page.locator('#toast button').click();

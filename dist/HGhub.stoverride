@@ -1,21 +1,21 @@
 name: "HGhub Proxy Lite"
-desc: "访问 https://hghub_lite.com；HPP 点播轻量适配。"
-openUrl: "https://hghub_lite.com"
+desc: "访问 https://hghub.com；HPP 点播轻量适配。"
+openUrl: "https://hghub.com"
 rules:
-  - DOMAIN,hghub_lite.com,DIRECT
+  - DOMAIN,hghub.com,DIRECT
 http:
   force-http-engine:
-    - "hghub_lite.com:443"
+    - "hghub.com:443"
   mitm:
-    - "hghub_lite.com"
+    - "hghub.com"
   script:
     - name: hghub-lite
-      match: "^https://hghub_lite\\.com(?::443)?/"
+      match: "^https://hghub\\.com(?::443)?/"
       type: request
       require-body: true
       max-size: 1048576
       timeout: 25
 script-providers:
   hghub-lite:
-    url: "https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub.min.js?build=d383fc42cbd2"
+    url: "https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub.min.js?build=1a7923e95aa1"
     interval: 86400

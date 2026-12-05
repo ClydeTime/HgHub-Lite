@@ -55,7 +55,7 @@ function notify(text,undo){clearTimeout(toastTimer);undoFavorite=undo;toast.quer
 function hasFavorite(id,pluginId){return favorites.some(f=>f.id===id&&f.pluginId===pluginId);}
 function syncFavorites(){document.querySelectorAll('[data-favorite]').forEach(b=>{const saved=hasFavorite(b.dataset.favorite,b.dataset.plugin);b.setAttribute('aria-pressed',String(saved));b.setAttribute('aria-label',(saved?'取消收藏':'收藏')+b.dataset.title);if(b.classList.contains('favorite-text'))b.textContent=saved?'移出收藏':'加入收藏';});}
 function favoriteButton(item,pluginId,text=false){const b=button('',()=>toggleFavorite(item,pluginId));b.className=text?'favorite-text primary':'round-button favorite';b.dataset.favorite=item.id;b.dataset.plugin=pluginId;b.dataset.title=item.title||item.id;if(!text)b.innerHTML=bookmark;else b.textContent=hasFavorite(item.id,pluginId)?'移出收藏':'加入收藏';b.setAttribute('aria-pressed',String(hasFavorite(item.id,pluginId)));b.setAttribute('aria-label',(hasFavorite(item.id,pluginId)?'取消收藏':'收藏')+(item.title||item.id));return b;}
-function toggleFavorite(item,pluginId){assertConsent(installed.find(p=>p.meta.id===pluginId));const old=favorites.find(f=>f.id===item.id&&f.pluginId===pluginId);if(old)favorites=favorites.filter(f=>f!==old);else favorites.push({id:item.id,title:item.title||item.id,pluginId,cover:item.cover,backdrop:item.backdrop});write('favorites',favorites);syncFavorites();if(view==='library')renderLibrary();notify(old?'已移出收藏':'已加入收藏',()=>{favorites=favorites.filter(f=>!(f.id===item.id&&f.pluginId===pluginId));if(old)favorites.push(old);write('favorites',favorites);syncFavorites();if(view==='library')renderLibrary();});}
+function toggleFavorite(item,pluginId){assertConsent(installed.find(p=>p.meta.id===pluginId));const old=favorites.find(f=>f.id===item.id&&f.pluginId===pluginId);if(old)favorites=favorites.filter(f=>f!==old);else favorites.push({id:item.id,title:item.title||item.id,pluginId,cover:item.cover,backdrop:item.backdrop});write('favorites',favorites);syncFavorites();if(view==='settings')renderFavorites();notify(old?'已移出收藏':'已加入收藏',()=>{favorites=favorites.filter(f=>!(f.id===item.id&&f.pluginId===pluginId));if(old)favorites.push(old);write('favorites',favorites);syncFavorites();if(view==='settings')renderFavorites();});}
 function showSheet(title,nodes){$('#sheet-title').textContent=title;sheetBody.replaceChildren(...nodes);if(!sheet.open){sheet.showModal();document.body.style.overflow='hidden';}}
 function closeSheet(){sheet.close();}
 function openSources(){const rows=installed.filter(canBrowse).map(p=>{const b=button('',async()=>{closeSheet();await choose(p.meta.id);notify('已切换到 '+p.meta.name);});b.className='source-line';const copy=el('span');copy.append(el('strong',p.meta.name),el('small',p.meta.version));b.append(copy,el('span',active?.entry.meta.id===p.meta.id?'✓':'○',{className:'check'}));b.setAttribute('aria-pressed',String(active?.entry.meta.id===p.meta.id));return b;});if(!rows.length)rows.push(el('p','还没有可用内容源，先导入订阅或插件。',{className:'muted'}));rows.push(button('添加订阅 / 插件',async()=>{closeSheet();await show('plugins');$('#import-open')?.click();},true));showSheet('切换内容源',rows);}
@@ -79,9 +79,17 @@ function renderCards(items,parent,{featured=false,pluginId=active?.entry.meta.id
   }
   parent.append(grid);
 }
-function renderLibrary(){covers.reset();content.replaceChildren();const visible=favorites.filter(f=>canBrowse(installed.find(p=>p.meta.id===f.pluginId)));if(!visible.length)return empty('还没有可显示的收藏','点影片上的书签，留到下次看。');renderCards(visible,content);}
+function renderFavorites(){
+  const section=$('#my-favorites');
+  if(!section)return;
+  covers.reset();
+  section.replaceChildren(el('h2','我的收藏'));
+  const visible=favorites.filter(f=>canBrowse(installed.find(p=>p.meta.id===f.pluginId)));
+  if(visible.length)renderCards(visible,section);
+  else section.append(el('p','暂无收藏',{className:'muted'}));
+}
 function updateShell(){
-  const names={home:'首页',search:'搜索',library:'我的收藏',plugins:'插件',settings:'我的',detail:'影片详情'};
+  const names={home:'首页',search:'搜索',plugins:'插件',settings:'我的',detail:'影片详情'};
   $('#page-title').textContent=names[view]||'插件';$('#source-switch').hidden=view!=='home';
   $('#source-switch').setAttribute('aria-label','切换内容源：'+($('#source-label').textContent||'选择内容源'));
   document.body.dataset.view=view;
@@ -93,7 +101,8 @@ async function show(next){
   updateShell();window.scrollTo(0,0);
   if(view==='plugins')return pluginPage(generation);
   if(view==='settings'){
-    content.append(matureControl(),button('我的收藏',()=>show('library')),el('h2','观看历史'));
+    content.append(matureControl(),el('section',undefined,{id:'my-favorites'}),el('h2','观看历史'));
+    renderFavorites();
     const visible=watched.filter(r=>canBrowse(installed.find(p=>p.meta.id===r.pluginId)));
     if(!visible.length)content.append(el('p','暂无观看记录',{className:'muted'}));
     for(const r of visible){const entry=installed.find(p=>p.meta.id===r.pluginId);
@@ -103,7 +112,6 @@ async function show(next){
       });row.className='source-line';content.append(row);
     }return;
   }
-  if(view==='library'){renderLibrary();return;}
   if(view==='search')return searchPage(generation);
   if(!active){empty('从一个内容源开始','导入订阅或插件，建立你的片库。');content.append(button('添加内容源',()=>show('plugins'),true));return;}
   if(!active.methods.includes('home.getSections'))return empty('此来源没有首页','可尝试搜索。');
@@ -170,7 +178,7 @@ async function detail(id,source=active,resume=null){
   const generation=++sequence,returnView=view;view='detail';updateShell();tell('正在读取详情…');const data=await source.call('call',{method:'media.getDetail',params:{id}});if(generation!==sequence)return;
   covers.reset();window.scrollTo(0,0);
   const bar=el('div',undefined,{className:'detail-actions'});
-  bar.append(button('← 返回'+({library:'收藏',search:'搜索',settings:'我的'}[returnView]||'首页'),()=>show(returnView)),favoriteButton({...data,id},source.entry.meta.id,true));
+  bar.append(button('← 返回'+({search:'搜索',settings:'我的'}[returnView]||'首页'),()=>show(returnView)),favoriteButton({...data,id},source.entry.meta.id,true));
   const choices=el('div',undefined,{className:'row'}),video=el('video',undefined,{controls:true,playsInline:true,preload:'metadata'});
   content.replaceChildren(bar,el('h2',data.title),video);
   if(data.description)content.append(el('p',data.description,{className:'muted'}));

@@ -61,9 +61,8 @@ async(page)=>{
   await page.getByRole('button',{name:'推荐',exact:true}).click();
   assert(await page.locator('.home-banner').isVisible(),'Recommended banner');
   await page.getByRole('button',{name:'收藏影片 1',exact:true}).first().click();
-  for(const [view,title] of [['search','搜索'],['library','我的收藏'],['plugins','插件'],['settings','我的']]){
-    await page.locator('nav [data-view="'+(view==='library'?'settings':view)+'"]').click();
-    if(view==='library')await page.getByRole('button',{name:'我的收藏',exact:true}).click();
+  for(const [view,title] of [['search','搜索'],['plugins','插件'],['settings','我的']]){
+    await page.locator('nav [data-view="'+view+'"]').click();
     assert(await page.locator('#page-title').innerText()===title,'Destination title');
     assert(!await page.locator('#source-switch').isVisible(),'Source shown outside home: '+view);
     if(view==='search'){
@@ -83,7 +82,15 @@ async(page)=>{
       await matches.nth(1).waitFor();
       assert(await matches.count()===2,'Multi-source search');
     }
-    if(view==='library')assert(await page.locator('.media-card').count()===1,'Favorite missing');
+    if(view==='settings'){
+      assert(await page.locator('#my-favorites .media-card').count()===1,'Favorite missing');
+      await page.getByRole('heading',{name:'观看历史'}).waitFor();
+      await page.getByRole('button',{name:'取消收藏影片 1',exact:true}).click();
+      await page.getByText('暂无收藏',{exact:true}).waitFor();
+      await page.locator('#toast button').click();
+      await page.locator('#my-favorites .media-card').waitFor();
+      assert(await page.locator('.brand img').evaluate(img=>img.complete&&img.naturalWidth>0),'Icon failed to load');
+    }
     if(view==='plugins'){
       await page.locator('.plugin-button').first().waitFor();
       assert(await page.getByRole('switch').count()===0,'Consent still in plugins');

@@ -8,6 +8,6 @@ foreach ($address in $addresses) {
     Write-Host ('Surge: http://' + $address.IPAddress + ':8787/download/HGhub.sgmodule')
     Write-Host ('Loon:  http://' + $address.IPAddress + ':8787/download/HGhub.plugin')
 }
-Write-Host 'Enable script + MITM; trust the app certificate. Open https://hghub.com in Safari.'
+Write-Host 'Enable script + MITM; trust the app certificate. Open https://pps.com in Safari.'
 Write-Host 'Keep this window open until module and script downloads finish. Ctrl+C stops the server.'
 node --use-env-proxy scripts/serve.mjs

@@ -1,11 +1,11 @@
-#!name=HGhub Proxy Lite
-#!desc=访问 https://hghub.com；HPP 点播轻量适配。
+#!name=PPS Live
+#!desc=访问 https://pps.com；HPP 点播轻量适配。
 
 [Rule]
-DOMAIN,hghub.com,DIRECT
+DOMAIN,pps.com,DIRECT
 
 [Script]
-hghub = type=http-request, pattern=^https://hghub\.com(?::443)?/, requires-body=true, max-size=1048576, timeout=25, script-path=https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub.min.js?build=1a7923e95aa1
+hghub = type=http-request, pattern=^https://pps\.com(?::443)?/, requires-body=true, max-size=1048576, timeout=25, script-path=https://raw.githubusercontent.com/ClydeTime/HgHub-Lite/main/dist/hghub.min.js?build=dd0c45acd8e7
 
 [MITM]
-hostname = %APPEND% hghub.com
+hostname = %APPEND% pps.com

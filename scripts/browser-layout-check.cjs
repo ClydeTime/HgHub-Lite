@@ -116,7 +116,7 @@ async(page)=>{
   assert(await toggle.count()===1&&await toggle.getAttribute('aria-checked')==='false','One global switch, default off');
   assert((await page.locator('.consent-row').innerText()).trim()==='成人控制','Extra consent explanation');
   await toggle.click();
-  await page.getByRole('button',{name:'保持隐藏'}).click();
+  await page.getByRole('button',{name:'取消',exact:true}).click();
   assert(await toggle.getAttribute('aria-checked')==='false','Cancel changed consent');
   await toggle.click();
   await page.getByRole('button',{name:'我已成年，同意开启'}).click();

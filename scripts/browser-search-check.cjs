@@ -10,6 +10,7 @@ async(page)=>{
         search:{search:async({query,cursor})=>{
           await hg.storage.set('calls',[...(await hg.storage.get('calls')||[]),query+':'+(cursor||'first')]);
           if(query==='delay')await new Promise(resolve=>setTimeout(resolve,500));
+          if(cursor)await new Promise(resolve=>setTimeout(resolve,200));
           return cursor?{items:[{id:'6',title:'重复条目'},{id:'7',title:query+' 后续'},{id:'8',title:'其他续集'}]}:
           {items:Array.from({length:7},(_,i)=>({id:String(i),title:i===5?query:i===3?query+' 续集':'其他影片 '+i})),next:'second'};
         }}
@@ -25,8 +26,13 @@ async(page)=>{
   await page.waitForTimeout(200);
   assert(JSON.stringify(await calls())===JSON.stringify([['三体:first'],[]]),'Offscreen source/page requested');
   assert(await page.locator('.media-card .card-copy strong').first().innerText()==='三体','Exact title not ranked first');
+  const original=await page.locator('.media-card').evaluateAll(cards=>cards.map(c=>c.dataset.title));
   await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
+  const anchor=await page.locator('.media-card').nth(5).evaluate(card=>({top:card.getBoundingClientRect().top,y:scrollY}));
   await page.locator('.media-card').nth(8).waitFor();
+  const after=await page.locator('.media-card').nth(5).evaluate(card=>({top:card.getBoundingClientRect().top,y:scrollY}));
+  assert(Math.abs(anchor.y-after.y)<2&&Math.abs(anchor.top-after.top)<2,'Pagination moved the reading position: '+JSON.stringify({anchor,after}));
+  assert(JSON.stringify((await page.locator('.media-card').evaluateAll(cards=>cards.map(c=>c.dataset.title))).slice(0,7))===JSON.stringify(original),'Pagination reordered visible results');
   assert(await page.locator('.media-list').count()===1,'Pagination created another grid');
   assert(await page.locator('.media-card').count()===9,'Deduplication failed');
   const packed=await page.locator('.media-list').evaluate(grid=>{
@@ -37,7 +43,17 @@ async(page)=>{
   await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
   await page.locator('section h2').filter({hasText:'second'}).waitFor();
   assert(JSON.stringify(await calls())===JSON.stringify([['三体:first','三体:second'],['三体:first']]),'Plugin order not preserved');
-  await page.screenshot({path:'output/playwright/search-040.png'});
+  for(const name of ['first','second']){
+    const section=page.locator('#content section').filter({has:page.getByRole('heading',{name,exact:true})});
+    assert(await section.locator('.card-source').count()===await section.locator('.media-card').count(),'Missing card sources: '+name);
+    assert((await section.locator('.card-source').allTextContents()).every(text=>text===name),'Wrong card source');
+  }
+  await page.screenshot({path:'output/playwright/search-050.png'});
+  await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
+  const finalY=await page.evaluate(()=>scrollY);
+  await page.getByRole('button',{name:'已显示全部结果',exact:true}).waitFor();
+  assert(await page.getByRole('button',{name:'已显示全部结果',exact:true}).isDisabled(),'Completed search remains actionable');
+  assert(Math.abs(finalY-await page.evaluate(()=>scrollY))<2,'Completing search shifted scroll position');
   await page.evaluate(()=>scrollTo(0,0));
   await submit('delay');
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('hg.store.first')).calls.value.includes('delay:first'),null,{timeout:5000}).catch(async()=>{throw Error('Delayed request: '+await page.locator('#content').innerText());});
@@ -45,5 +61,5 @@ async(page)=>{
   await page.waitForTimeout(650);
   assert(await page.locator('#page-title').innerText()==='我的','Late search overwrote navigation');
   assert(!(await calls())[1].includes('delay:first'),'Cancelled search fetched next source');
-  return {lazy:true,sequential:true,ranking:true,singleGrid:true,deduplication:true,cancelled:true};
+  return {lazy:true,sequential:true,ranking:true,scrollStable:true,allSources:true,singleGrid:true,deduplication:true,cancelled:true};
 }

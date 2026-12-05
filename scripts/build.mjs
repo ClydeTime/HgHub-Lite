@@ -6,7 +6,7 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('..',import.meta.url)));
 const args=process.argv.slice(2),get=(name,fallback)=>args.includes(name)?args[args.indexOf(name)+1]:fallback;
-const host=get('--host','hghub.com'),base=get('--base-url','');
+const host=get('--host','pps.com'),base=get('--base-url','');
 // Allow underscores in the first label of the local proxy hostname only.
 if(!/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9_-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(host))throw Error('Invalid --host');
 if(base && !/^https?:\/\//.test(base))throw Error('--base-url must be HTTP(S)');
@@ -16,7 +16,7 @@ const assets={},minAssets={};
 let dependencyNotices='';const bundledPackages=new Set();
 const formatJS=async(code,module=true)=>(await minify(code,{module,compress:false,mangle:false,format:{beautify:true,indent_level:2,comments:'all'}})).code.replace(/[ \t]+$/gm,'')+'\n';
 const shrinkJS=async(code,module=true)=>(await minify(code,{module,ecma:2020,compress:{passes:2},mangle:true,format:{comments:/@license|@preserve/,inline_script:true}})).code+'\n';
-for(const [file,type] of [['index.html','text/html'],['icon.svg','image/svg+xml'],['style.css','text/css'],['app.js','text/javascript'],['worker.js','text/javascript'],['subscriptions.js','text/javascript'],['demo.js','text/javascript']]){
+for(const [file,type] of [['index.html','text/html'],['style.css','text/css'],['app.js','text/javascript'],['worker.js','text/javascript'],['subscriptions.js','text/javascript'],['demo.js','text/javascript']]){
   let body=(await readFile('src/'+file,'utf8')).replace(/\r\n/g,'\n');
   if(file==='worker.js'||file==='app.js'){
     const bundled=await build({entryPoints:['src/'+file],bundle:true,write:false,metafile:true,format:'esm',platform:'browser',target:'es2020',legalComments:'inline'});
@@ -30,6 +30,7 @@ for(const [file,type] of [['index.html','text/html'],['icon.svg','image/svg+xml'
   assets['/'+file]={body:js?await formatJS(body):body,type:type+'; charset=utf-8'};
   minAssets['/'+file]={body:js?await shrinkJS(body):body,type:type+'; charset=utf-8'};
 }
+assets['/icon.png']=minAssets['/icon.png']={body:(await readFile('src/icon.png')).toString('base64'),type:'image/png',encoding:'base64'};
 const mediaBundle=await build({entryPoints:['src/media-bridge.js'],bundle:true,write:false,metafile:true,format:'iife',globalName:'HGMedia',platform:'browser',target:'es2020',legalComments:'inline'});
 for(const path of Object.keys(mediaBundle.metafile.inputs)){const root=path.match(/^node_modules\/(?:@[^/]+\/)?[^/]+/)?.[0];if(root)bundledPackages.add(root);}
 const notices=[];
@@ -43,8 +44,8 @@ dependencyNotices=notices.join('\n\n-----\n\n')+'\n';
 await writeFile('docs/THIRD-PARTY-NOTICES.txt',dependencyNotices);
 // Template strings keep embedded source readable without eval or runtime decoding.
 const literal=text=>'`'+text.replace(/\\/g,'\\\\').replace(/`/g,'\\`').replace(/\$\{/g,'\\${')+'`';
-const assetSource='{\n'+Object.entries(assets).map(([path,{type,body}])=>'  '+JSON.stringify(path)+': {\n    type: '+JSON.stringify(type)+',\n    body: '+literal(body)+'\n  }').join(',\n')+'\n}';
-const banner='/*! HGhub Lite — evolved from https://github.com/Minireel/HGhub; see README.md and docs/HGhub-LICENSE.txt. */\n'+'/*! Bundled dependency licenses:\n'+dependencyNotices.replace(/\*\//g,'* /')+'*/\n';
+const assetSource='{\n'+Object.entries(assets).map(([path,{type,body,encoding}])=>'  '+JSON.stringify(path)+': {\n    type: '+JSON.stringify(type)+',\n'+(encoding?'    encoding: '+JSON.stringify(encoding)+',\n':'')+'    body: '+literal(body)+'\n  }').join(',\n')+'\n}';
+const banner='/*! PPS Live — evolved from https://github.com/Minireel/HGhub; see README.md and docs/HGhub-LICENSE.txt. */\n'+'/*! Bundled dependency licenses:\n'+dependencyNotices.replace(/\*\//g,'* /')+'*/\n';
 const configLine='const HG_CONFIG='+JSON.stringify(config)+';\n';
 const alias='\nHG_ASSETS["/"] = HG_ASSETS["/index.html"];\n';
 const bridge=mediaBundle.outputFiles[0].text+'\n'+await readFile('src/bridge.js','utf8');
@@ -61,13 +62,13 @@ await mkdir('dist',{recursive:true});
 }
 const remote=file=>base?base.replace(/\/$/,'')+'/'+file+'?build='+config.build:file;
 const pattern='^https://'+host.replace(/\./g,'\\.')+'(?::443)?/';
-const name='HGhub Proxy Lite',desc=`访问 https://${host}；HPP 点播轻量适配。`;
+const name='PPS Live',desc=`访问 https://${host}；HPP 点播轻量适配。`;
 const q=JSON.stringify;
 await writeFile('dist/HGhub.sgmodule',`#!name=${name}\n#!desc=${desc}\n\n[Rule]\nDOMAIN,${host},DIRECT\n\n[Script]\nhghub = type=http-request, pattern=${pattern}, requires-body=true, max-size=1048576, timeout=25, script-path=${remote('hghub.min.js')}\n\n[MITM]\nhostname = %APPEND% ${host}\n`);
-await writeFile('dist/HGhub.plugin',`#!name=${name}\n#!desc=${desc}\n\n[Rule]\nDOMAIN,${host},DIRECT\n\n[Script]\nhttp-request ${pattern} script-path=${remote('hghub.min.js')}, requires-body=true, timeout=25, tag=HGhub\n\n[Mitm]\nhostname = ${host}\n`);
+await writeFile('dist/HGhub.plugin',`#!name=${name}\n#!desc=${desc}\n\n[Rule]\nDOMAIN,${host},DIRECT\n\n[Script]\nhttp-request ${pattern} script-path=${remote('hghub.min.js')}, requires-body=true, timeout=25, tag=PPS Live\n\n[Mitm]\nhostname = ${host}\n`);
 await writeFile('dist/HGhub.shadowrocket.sgmodule',`#!name=${name}\n#!desc=${desc}\n\n[Rule]\nDOMAIN,${host},DIRECT\n\n[Script]\nhghub = type=http-request, pattern=${pattern}, requires-body=1, max-size=1048576, timeout=25, script-path=${remote('hghub.min.js')}\n\n[MITM]\nhostname = %APPEND% ${host}\n`);
 await writeFile('dist/HGhub.snippet',`# ${name}\n# Quantumult X: keep this hostname under the app's Fake IP handling.\n# Add host, ${host}, direct before the final rule in [filter_local].\nhostname = ${host}\n${pattern} url script-analyze-echo-response ${remote('hghub.min.js')}\n`);
-await writeFile('dist/HGhub.stoverride',`name: ${q(name)}\ndesc: ${q(desc)}\nopenUrl: ${q('https://'+host)}\nrules:\n  - DOMAIN,${host},DIRECT\nhttp:\n  force-http-engine:\n    - ${q(host+':443')}\n  mitm:\n    - ${q(host)}\n  script:\n    - name: hghub-lite\n      match: ${q(pattern)}\n      type: request\n      require-body: true\n      max-size: 1048576\n      timeout: 25\nscript-providers:\n  hghub-lite:\n    url: ${q(remote('hghub.min.js'))}\n    interval: 86400\n`);
-await writeFile('dist/HGhub.egern.yaml',`name: ${q(name)}\ndescription: ${q(desc)}\nrules:\n  - domain:\n      match: ${q(host)}\n      policy: DIRECT\nmitm:\n  hostnames:\n    - ${q(host)}\nscriptings:\n  - http_request:\n      name: hghub-lite\n      match: ${q(pattern)}\n      script_url: ${q(remote('hghub.min.js'))}\n      body_required: true\n      max_size: 1048576\n      timeout: 25\n`);
+await writeFile('dist/HGhub.stoverride',`name: ${q(name)}\ndesc: ${q(desc)}\nopenUrl: ${q('https://'+host)}\nrules:\n  - DOMAIN,${host},DIRECT\nhttp:\n  force-http-engine:\n    - ${q(host+':443')}\n  mitm:\n    - ${q(host)}\n  script:\n    - name: pps-live\n      match: ${q(pattern)}\n      type: request\n      require-body: true\n      max-size: 1048576\n      timeout: 25\nscript-providers:\n  pps-live:\n    url: ${q(remote('hghub.min.js'))}\n    interval: 86400\n`);
+await writeFile('dist/HGhub.egern.yaml',`name: ${q(name)}\ndescription: ${q(desc)}\nrules:\n  - domain:\n      match: ${q(host)}\n      policy: DIRECT\nmitm:\n  hostnames:\n    - ${q(host)}\nscriptings:\n  - http_request:\n      name: pps-live\n      match: ${q(pattern)}\n      script_url: ${q(remote('hghub.min.js'))}\n      body_required: true\n      max_size: 1048576\n      timeout: 25\n`);
 await writeFile('dist/build-info.json',JSON.stringify({version,build:config.build,host,remoteScripts:!!base,scriptBytes:artifacts['hghub.js'].minBytes,artifacts},null,2));
 console.log(`Built six proxy configurations in ${resolve('dist')} for https://${host}. ${base?'Remote script URLs configured.':'Local script references.'}`);

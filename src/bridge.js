@@ -1,4 +1,4 @@
-/* HG Proxy Lite: shared request handler. Generated assets are prepended. */
+/* PPS Live: shared request handler. Generated assets are prepended. */
 async function handleHG(req, {app, store, send}) {
   const headers = Object.fromEntries(Object.entries(req.headers || {}).map(([k,v]) => [k.toLowerCase(),v]));
   function reply(status, body, type = 'application/json; charset=utf-8') {
@@ -13,7 +13,11 @@ async function handleHG(req, {app, store, send}) {
     const path = match[2] || '/';
     const mediaBridge=HGMedia.createMediaBridge({store,send,reply,checkURL:checkMediaURL,byteView,nativeForward:app!=='Quantumult X'});
     if(path.startsWith('/media/'))return await mediaBridge.serve(req);
-    if (req.method === 'GET' && Object.prototype.hasOwnProperty.call(HG_ASSETS,path)) return reply(200,HG_ASSETS[path].body,HG_ASSETS[path].type);
+    if (req.method === 'GET' && Object.prototype.hasOwnProperty.call(HG_ASSETS,path)) {
+      const asset=HG_ASSETS[path],response=reply(200,asset.body,asset.type);
+      if(asset.encoding==='base64')response.body=decodeAsset(asset.body);
+      return response;
+    }
     if (!path.startsWith('/api/')) return reply(404,{error:'Not found'});
     if (headers['x-hg-token'] !== HG_CONFIG.token) return reply(403,{error:'Invalid bridge token'});
     if (headers.origin && headers.origin !== 'https://' + HG_CONFIG.host) return reply(403,{error:'Origin denied'});
@@ -76,6 +80,18 @@ async function handleHG(req, {app, store, send}) {
       return reply(200,{status:Number(result.status),headers:clean,data:body,...(encoding?{encoding}:{}),url,fromCache:false,setCookies});
     } finally { clearTimeout(timer); }
   } catch (e) { return reply(400,{error:e.message || String(e)}); }
+}
+
+function decodeAsset(text){
+  const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',bytes=new Uint8Array(text.length/4*3-(text.endsWith('==')?2:text.endsWith('=')?1:0));
+  let offset=0;
+  for(let i=0;i<text.length;i+=4){
+    const n=(alphabet.indexOf(text[i])<<18)|(alphabet.indexOf(text[i+1])<<12)|((alphabet.indexOf(text[i+2])&63)<<6)|(alphabet.indexOf(text[i+3])&63);
+    if(offset<bytes.length)bytes[offset++]=n>>>16;
+    if(offset<bytes.length)bytes[offset++]=(n>>>8)&255;
+    if(offset<bytes.length)bytes[offset++]=n&255;
+  }
+  return bytes;
 }
 
 function byteView(value){

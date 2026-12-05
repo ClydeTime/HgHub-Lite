@@ -22,18 +22,18 @@ test('HLS rewrites nested playlists, audio, key, map, part and query relative to
 test('redirects strip credentials permanently; child credentials do not leak to CDN',async()=>{
  const calls=[];const bridge=host(async r=>{calls.push(r);return calls.length===1?{status:302,headers:{Location:'https://cdn.example/new/list.m3u8'}}:{status:200,headers:{},body:'#EXTM3U\n#EXTINF:1,\npart.ts\n'};});
  bridge.manage({action:'create',id,stream:{...stream,headers:{Cookie:'session',Authorization:'secret',Referer:'https://source.example/'}}});
- const response=await bridge.serve({url:'https://hghub.com/media/'+id+'/root',method:'GET',headers:{}});
+ const response=await bridge.serve({url:'https://pps.com/media/'+id+'/root',method:'GET',headers:{}});
  assert.equal(response.status,200);assert.equal(calls[1].headers.cookie,undefined);assert.equal(calls[1].headers.authorization,undefined);
  const path=response.body.split('\n').find(s=>s.startsWith('/media/'));
- const media=await bridge.serve({url:'https://hghub.com'+path,method:'GET',headers:{Range:'bytes=100-300','If-Range':'etag','X-HG-Token':'secret',Cookie:'browser','User-Agent':'Browser fixture'}});
+ const media=await bridge.serve({url:'https://pps.com'+path,method:'GET',headers:{Range:'bytes=100-300','If-Range':'etag','X-HG-Token':'secret',Cookie:'browser','User-Agent':'Browser fixture'}});
  assert.equal(media.forward.headers.range,'bytes=100-300');assert.equal(media.forward.headers['if-range'],'etag');assert.equal(media.forward.headers.cookie,undefined);assert.equal(media.forward.headers['x-hg-token'],undefined);assert.equal(media.forward.headers.referer,'https://source.example/');
  assert.equal(media.forward.headers['user-agent'],'Browser fixture');
 });
 test('source failures are visible as per-session diagnostics and sessions can be released',async()=>{
  const bridge=host(async()=>({status:403,headers:{},body:'Forbidden'}));bridge.manage({action:'create',id,stream});
- assert.equal((await bridge.serve({url:'https://hghub.com/media/'+id+'/root',method:'GET',headers:{}})).status,502);
+ assert.equal((await bridge.serve({url:'https://pps.com/media/'+id+'/root',method:'GET',headers:{}})).status,502);
  assert.match(bridge.manage({action:'status',id}).body.errorDetail.message,/403/);
- bridge.manage({action:'release',id});assert.equal((await bridge.serve({url:'https://hghub.com/media/'+id+'/root',method:'GET',headers:{}})).status,404);
+ bridge.manage({action:'release',id});assert.equal((await bridge.serve({url:'https://pps.com/media/'+id+'/root',method:'GET',headers:{}})).status,404);
 });
 test('page resolver matching and credential separation; external schemes reject script injection',()=>{
  const entries=[{meta:{id:'a',kind:'resolver',matches:['*.example.com']},status:'ready'},{meta:{id:'b',kind:'resolver',matches:['*']},status:'ready'}];
@@ -47,7 +47,7 @@ test('echo-only transport bounds progressive ranges and preserves 206, 416 and H
  const calls=[];let status=206;
  const bridge=host(async req=>{calls.push(req);return {status,headers:{'Content-Range':status===416?'bytes */10000':'bytes 0-1/10000','Content-Length':'10000','Accept-Ranges':'bytes'},body:new Uint8Array([1,2])};},{nativeForward:false});
  bridge.manage({action:'create',id,stream:{url:'https://source.example/video.mp4',format:'progressive',headers:{Referer:'https://source.example/'}}});
- const url='https://hghub.com/media/'+id+'/root';
+ const url='https://pps.com/media/'+id+'/root';
  const r=await bridge.serve({url,method:'GET',headers:{range:'bytes=0-1'}});assert.equal(r.status,206);assert.equal(r.headers['content-range'],'bytes 0-1/10000');assert.equal(calls[0].headers.range,'bytes=0-1');assert.equal(calls[0].headers.referer,'https://source.example/');
  status=416;assert.equal((await bridge.serve({url,method:'GET',headers:{range:'bytes=20000-'}})).status,416);
  status=200;const head=await bridge.serve({url,method:'HEAD',headers:{}});assert.equal(head.body,'');assert.equal(head.headers['content-length'],'10000');assert.equal(calls.at(-1).method,'head');
@@ -57,8 +57,8 @@ test('echo-only transport bounds progressive ranges and preserves 206, 416 and H
 test('HTTP subresources use the HTTPS local bridge and never carry credentials',async()=>{
  const bridge=host(async()=>({status:200,headers:{},body:'#EXTM3U\nhttp://cdn.example/part.ts\n'}),{checkURL:u=>{assert.match(u,/^https?:\/\//);return u;}});
  bridge.manage({action:'create',id,stream:{...stream,headers:{Cookie:'secret',Authorization:'secret'}}});
- const manifest=await bridge.serve({url:'https://hghub.com/media/'+id+'/root',method:'GET',headers:{}});
- const path=manifest.body.split('\n')[1],part=await bridge.serve({url:'https://hghub.com'+path,method:'GET',headers:{}});
+ const manifest=await bridge.serve({url:'https://pps.com/media/'+id+'/root',method:'GET',headers:{}});
+ const path=manifest.body.split('\n')[1],part=await bridge.serve({url:'https://pps.com'+path,method:'GET',headers:{}});
  assert.equal(part.forward.url,'http://cdn.example/part.ts');assert.equal(part.forward.headers.cookie,undefined);assert.equal(part.forward.headers.authorization,undefined);
 });
 test('mislabeled HTML is exposed as a page; probe redirects do not leak credentials',async()=>{

@@ -12,6 +12,18 @@ const entries={
   'HGhub.shadowrocket.sgmodule':'hghub.min.js'
 };
 
+test('install metadata includes public artwork and supported category fields',async()=>{
+  for(const file of Object.keys(entries)){
+    const config=await readFile(new URL(file,dist),'utf8');
+    assert.match(config,/https:\/\/raw\.githubusercontent\.com\/ClydeTime\/HgHub-Lite\/main\/src\/icon\.png/,file);
+    assert.match(config,/@ClydeTime/,file);
+    assert.doesNotMatch(config,/HPP 点播/,file);
+    if(file.endsWith('.sgmodule'))assert.match(config,/^#!category=MK$/m,file);
+    if(file.endsWith('.plugin'))assert.match(config,/^#!tag=MK$/m,file);
+    if(file.endsWith('.stoverride'))assert.match(config,/^category: MK$/m,file);
+  }
+});
+
 test('all six install files reference existing minified scripts and no fixed IP mapping',async()=>{
   for(const [file,script] of Object.entries(entries)){
     const config=await readFile(new URL(file,dist),'utf8');

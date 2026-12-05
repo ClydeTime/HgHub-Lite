@@ -7,8 +7,13 @@ async(page)=>{
       export default hg=>({
         home:{getSections:()=>({items:[]})},
         media:{getDetail:()=>({title:'测试',playlists:[]}),resolvePlayback:()=>({streams:[]})},
-        search:{search:async({query,cursor})=>{
+        search:{search:async({query,cursor,limit})=>{
           await hg.storage.set('calls',[...(await hg.storage.get('calls')||[]),query+':'+(cursor||'first')]);
+          if(query==='cap'){
+            await hg.storage.set('limits',[...(await hg.storage.get('limits')||[]),limit]);
+            const offset=Number(cursor||0);
+            return {items:Array.from({length:12},(_,i)=>({id:String(offset+i),title:'结果 '+(offset+i)})),next:String(offset+12)};
+          }
           if(query==='delay')await new Promise(resolve=>setTimeout(resolve,500));
           if(cursor)await new Promise(resolve=>setTimeout(resolve,200));
           return cursor?{items:[{id:'6',title:'重复条目'},{id:'7',title:query+' 后续'},{id:'8',title:'其他续集'}]}:
@@ -45,8 +50,8 @@ async(page)=>{
   assert(JSON.stringify(await calls())===JSON.stringify([['三体:first','三体:second'],['三体:first']]),'Plugin order not preserved');
   for(const name of ['first','second']){
     const section=page.locator('#content section').filter({has:page.getByRole('heading',{name,exact:true})});
-    assert(await section.locator('.card-source').count()===await section.locator('.media-card').count(),'Missing card sources: '+name);
-    assert((await section.locator('.card-source').allTextContents()).every(text=>text===name),'Wrong card source');
+    assert(await section.getByRole('heading',{name,exact:true}).count()===1,'Missing source heading');
+    assert(await section.locator('.card-source').count()===0,'Repeated source labels');
   }
   await page.screenshot({path:'output/playwright/search-050.png'});
   await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
@@ -61,5 +66,26 @@ async(page)=>{
   await page.waitForTimeout(650);
   assert(await page.locator('#page-title').innerText()==='我的','Late search overwrote navigation');
   assert(!(await calls())[1].includes('delay:first'),'Cancelled search fetched next source');
-  return {lazy:true,sequential:true,ranking:true,scrollStable:true,allSources:true,singleGrid:true,deduplication:true,cancelled:true};
+  await page.getByRole('button',{name:'搜索',exact:true}).click();
+  await submit('cap');
+  await page.locator('.media-card').nth(11).waitFor();
+  for(let step=0;step<8&&!await page.getByRole('button',{name:'已显示全部结果',exact:true}).count();step++){
+    await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
+    await page.waitForTimeout(160);
+  }
+  await page.getByRole('button',{name:'已显示全部结果',exact:true}).waitFor();
+  assert(await page.locator('.media-card').count()===40,'Multiple sources must return at most 20 cards each');
+  for(const name of ['first','second']){
+    assert(await page.locator('#content section').filter({has:page.getByRole('heading',{name,exact:true})}).locator('.media-card').count()===20,'Source cap: '+name);
+  }
+  const limits=await page.evaluate(()=>['first','second'].map(id=>JSON.parse(localStorage.getItem('hg.store.'+id)).limits.value));
+  assert(JSON.stringify(limits)===JSON.stringify([[12,8],[12,8]]),'Extra requests after cap: '+JSON.stringify(limits));
+  await page.locator('form summary').click();
+  await page.getByRole('checkbox',{name:'当前插件',exact:true}).check();
+  await submit('cap');
+  await page.locator('.media-card').nth(11).waitFor();
+  await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
+  await page.locator('.media-card').nth(23).waitFor();
+  await page.getByRole('button',{name:'我的',exact:true}).click();
+  return {lazy:true,sequential:true,ranking:true,scrollStable:true,sourceHeadings:true,multiSourceCap:20,singleSourcePagination:true,singleGrid:true,deduplication:true,cancelled:true};
 }

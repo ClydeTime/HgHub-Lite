@@ -24,6 +24,7 @@ async(page)=>{
     fixture('fixture.long','用于检查长名称换行的内容源'),fixture('fixture.last','电影合集')
   ];
   await page.goto(base);
+  await page.waitForFunction(()=>document.querySelector('#source-label').textContent!=='选择内容源'||document.querySelector('#page-title').textContent==='插件');
   await page.evaluate(entries=>{localStorage.clear();localStorage.setItem('hg.plugins',JSON.stringify(entries));},entries);
   let heldWorker,workerSeen;
   const requested=new Promise(resolve=>{workerSeen=resolve;});
@@ -33,7 +34,7 @@ async(page)=>{
   await page.locator('nav [data-view=settings]').click();
   await heldWorker.continue();
   await page.unroute('**/worker.js');
-  await page.waitForFunction(()=>localStorage.getItem('hg.active'));
+  await page.waitForFunction(()=>document.querySelector('#source-label').textContent==='片库一');
   assert(await page.locator('#page-title').innerText()==='我的','Source initialization stole navigation');
   await page.locator('nav [data-view=home]').click();
   await page.locator('.feature').waitFor();
@@ -135,11 +136,12 @@ async(page)=>{
 
   const manifestURL='https://example.com/ui-check/manifest.json';
   const manifest={name:'布局验收订阅',description:'中性插件用于界面测试',plugins:entries.map(e=>({...e.meta,url:e.meta.id+'.js'}))};
+  let failImport=false;
   await page.route('**/api/fetch',async route=>{
     const data=route.request().postDataJSON();
     if(data.url===manifestURL)return route.fulfill({json:{status:200,headers:{},data:JSON.stringify(manifest)}});
     const plugin=entries.find(e=>data.url==='https://example.com/ui-check/'+e.meta.id+'.js');
-    if(plugin)return route.fulfill({json:{status:200,headers:{},data:plugin.code}});
+    if(plugin)return route.fulfill({json:{status:failImport?503:200,headers:{},data:failImport?'Unavailable':plugin.code}});
     return route.continue();
   });
   await page.locator('nav [data-view=plugins]').click();
@@ -153,8 +155,14 @@ async(page)=>{
   await page.locator('.plugin-pick input').first().check();
   await page.getByRole('checkbox',{name:'我信任并安装所选插件'}).check();
   await page.getByRole('button',{name:'导入所选插件'}).click();
-  await page.getByText(/完成：可启用 1/).waitFor();
+  await page.getByText('片库一：已成功',{exact:true}).waitFor();
+  assert(!await page.getByText(/初始化通过|未验证内容接口/).count(),'Verbose import feedback');
   await page.screenshot({path:'output/playwright/subscription-redesign-390.png'});
+  failImport=true;
+  await page.locator('.plugin-pick input').first().check();
+  await page.getByRole('button',{name:'导入所选插件'}).click();
+  await page.getByText('片库一：失败：下载失败 HTTP 503',{exact:true}).waitFor();
+  failImport=false;
   await page.getByRole('button',{name:'← 返回插件',exact:true}).click();
   await page.getByRole('button',{name:'布局验收订阅',exact:false}).click();
   await page.getByRole('button',{name:'查看 / 刷新订阅'}).click();

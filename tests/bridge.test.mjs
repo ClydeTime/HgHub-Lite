@@ -17,15 +17,11 @@ test('rejects HTTP, private addresses, credentials, deceptive hosts',async()=>{f
 test('Surge uses seconds; Loon milliseconds; redirect/cookie handling disabled',async()=>{for(const loon of [false,true]){const r=await request('/api/fetch',{loon,body:{url:'https://raw.githubusercontent.com/a',timeoutMs:3000,headers:{Host:'evil','Content-Length':'1',Referer:'https://example.com'}},upstream:o=>{assert.equal(o.timeout,loon?3000:3);assert.equal(o['auto-redirect'],false);assert.equal(o['auto-cookie'],false);assert.equal(o.headers.Host,undefined);assert.equal(o.headers.Referer,'https://example.com');}});const data=JSON.parse(r.response.body);assert.equal(data.status,302);assert.equal(data.headers.location,'https://blocked.example/');assert.equal(data.headers['set-cookie'],undefined);}});
 test('unknown routes and methods do not fall through to network',async()=>{assert.equal((await request('/absent')).response.status,404);assert.equal((await request('/api/fetch')).response.status,405);});
 
-for(const variant of ['source','min']) for(const [app,baseFile] of Object.entries({
-  Surge:'hghub.js',Loon:'hghub.js',Shadowrocket:'hghub-shadowrocket.js',
-  Stash:'hghub-stash.js','Quantumult X':'hghub-qx.js',Egern:'hghub-egern.js'
-})){
-  const file=variant==='min'?baseFile.replace('.js','.min.js'):baseFile;
+for(const variant of ['source','min']) for(const app of ['Surge','Loon','Shadowrocket','Stash','Quantumult X','Egern']){
+  const file=variant==='min'?'hghub.min.js':'hghub.js';
   test(`${app} (${variant}) serves the page, allows public domains and bridges POST requests`,async()=>{
     const script=file==='hghub.js'?source:await readFile(new URL('../dist/'+file,import.meta.url),'utf8');
-    const egern=app==='Egern',qx=app==='Quantumult X',store=new Map(),calls=[];
-    const execute=egern?(await import('data:text/javascript;base64,'+Buffer.from(script).toString('base64'))).default:null;
+    const qx=app==='Quantumult X',store=new Map(),calls=[];
     const mediaText='#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="https://www.ppnix.com/info/m3u8/key"\n'+('#EXTINF:6,\nhttps://cdn.example.com/'+ 's'.repeat(90)+'.ts\n').repeat(3000)+'#EXT-X-ENDLIST';
     const mediaResponse=url=>({status:200,headers:{'Content-Type':url.endsWith('/key')?'application/octet-stream':'application/vnd.apple.mpegurl'},body:url.endsWith('/key')?Uint8Array.from({length:32},(_,i)=>i):url.endsWith('.ts')?Uint8Array.of(0,255,128):mediaText});
     const plainHeaders={Location:'/next','Set-Cookie':'sid=guest; Expires=Wed, 09 Jun 2038 10:18:14 GMT, second=two; Path=/','X-Upstream':'yes'};
@@ -33,11 +29,6 @@ for(const variant of ['source','min']) for(const [app,baseFile] of Object.entrie
     const run=async(path,body,origin=config.host,protocol='https')=>{
       const req={url:`${protocol}://${origin}${path}`,method:body===undefined?'GET':'POST',
         headers:{Origin:`https://${origin}`,'X-HG-Token':config.token},body:JSON.stringify(body)};
-      if(egern){
-        return execute({request:{...req,headers:new Headers(req.headers),text:async()=>req.body},
-          storage:{get:read,set:(key,value)=>write(value,key)},respond:value=>value,
-          http:{get:async(url)=>{const r=mediaResponse(url);return new Response(r.body,{status:r.status,headers:r.headers});},post:async(url,options)=>{calls.push({url,...options});return new Response(JSON.parse(req.body).binary?Uint8Array.of(0,255,128):'ok',{status:302,headers:plainHeaders});}}});
-      }
       return new Promise(resolve=>{
         const ctx={$request:req,setTimeout,clearTimeout,$done:out=>resolve(qx?out:out.response||out)};
         if(qx){
@@ -48,6 +39,9 @@ for(const variant of ['source','min']) for(const [app,baseFile] of Object.entrie
           ctx.$httpClient={get:(options,done)=>{const r=mediaResponse(options.url);done(null,{status:r.status,headers:r.headers},r.body);},post:(options,done)=>{calls.push(options);done(null,{status:302,headers:plainHeaders},options['binary-mode']?Uint8Array.of(9,0,255,128,9).subarray(1,4):'ok');}};
         }
         if(app==='Loon')ctx.$loon={};
+        if(app==='Shadowrocket')ctx.$rocket={};
+        if(app==='Egern')ctx.Egern={};
+        if(app==='Stash')ctx.$environment={'stash-version':'1'};
         vm.runInNewContext(script,ctx);
       });
     };
@@ -93,15 +87,11 @@ for(const variant of ['source','min']) for(const [app,baseFile] of Object.entrie
     assert.equal(calls[0].url,request.url);
     assert.equal(calls[0].body,request.body);
     const binary=JSON.parse((await run('/api/fetch',{...request,binary:true,credentials:'omit'})).body);assert.equal(binary.encoding,'base64');assert.equal(binary.data,'AP+A');assert.deepEqual(binary.setCookies,[]);
-    if(!qx&&!egern)assert.equal(calls[1]['binary-mode'],true);
+    if(!qx)assert.equal(calls[1]['binary-mode'],true);
     if(qx) {
       assert.equal(calls[0].method,'POST');
       assert.equal(calls[0].opts.redirection,false);
       assert.equal(calls[0].opts['auto-cookie'],false);
-    }else if(egern){
-      assert.equal(calls[0].timeout,3500);
-      assert.equal(calls[0].credentials,'omit');
-      assert.equal(calls[0].redirect,'manual');
     }else{
       assert.equal(calls[0].timeout,app==='Loon'?3500:3.5);
       assert.equal(calls[0]['auto-cookie'],false);

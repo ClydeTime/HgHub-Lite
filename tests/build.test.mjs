@@ -6,10 +6,10 @@ const dist=new URL('../dist/',import.meta.url);
 const entries={
   'HGhub.sgmodule':'hghub.min.js',
   'HGhub.plugin':'hghub.min.js',
-  'HGhub.snippet':'hghub-qx.min.js',
-  'HGhub.stoverride':'hghub-stash.min.js',
-  'HGhub.egern.yaml':'hghub-egern.min.js',
-  'HGhub.shadowrocket.sgmodule':'hghub-shadowrocket.min.js'
+  'HGhub.snippet':'hghub.min.js',
+  'HGhub.stoverride':'hghub.min.js',
+  'HGhub.egern.yaml':'hghub.min.js',
+  'HGhub.shadowrocket.sgmodule':'hghub.min.js'
 };
 
 test('all six install files reference existing minified scripts and no fixed IP mapping',async()=>{
@@ -25,6 +25,7 @@ test('all six install files reference existing minified scripts and no fixed IP 
 
 test('every distributed JavaScript has a smaller minified pair and size metadata matches',async()=>{
   const files=await readdir(dist),info=JSON.parse(await readFile(new URL('build-info.json',dist),'utf8'));
+  assert.deepEqual(files.filter(f=>f.endsWith('.js')).sort(),['hghub.js','hghub.min.js']);
   for(const file of files.filter(f=>f.endsWith('.js')&&!f.endsWith('.min.js'))){
     const minFile=file.replace(/\.js$/,'.min.js');
     const source=await readFile(new URL(file,dist)),compact=await readFile(new URL(minFile,dist));

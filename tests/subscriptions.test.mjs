@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseManifest,compareVersions,checkIdentity,importBatch,httpsURL} from '../src/subscriptions.js';
 const item={id:'example.source',name:'Example',version:'1.2.0',url:'source.js'};
-const base='https://gitea.com/WEP-56/HGhub-Plugin/raw/branch/main/manifest.json';
+const base='https://plugins.example.org/catalog/main/manifest.json';
 test('relative plugin URLs use final manifest URL directory, not site root',()=>{
   const result=parseManifest(JSON.stringify({name:'test',plugins:[item,{...item,id:'other',url:'../next.js'}]}),base);
-  assert.equal(result.plugins[0].url,'https://gitea.com/WEP-56/HGhub-Plugin/raw/branch/main/source.js');
-  assert.equal(result.plugins[1].url,'https://gitea.com/WEP-56/HGhub-Plugin/raw/branch/next.js');
+  assert.equal(result.plugins[0].url,'https://plugins.example.org/catalog/main/source.js');
+  assert.equal(result.plugins[1].url,'https://plugins.example.org/catalog/next.js');
 });
 test('manifest validation rejects duplicates, invalid fields, too many entries and non-HTTPS',()=>{
   for(const plugins of [[item,item],[{...item,version:'01.2.0'}],[{...item,url:'javascript:alert(1)'}],[{...item,url:'https://user:password@host.example/a.js'}],Array(501).fill(item)])assert.throws(()=>parseManifest(JSON.stringify({plugins}),base));

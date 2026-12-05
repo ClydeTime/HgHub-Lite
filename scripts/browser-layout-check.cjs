@@ -34,18 +34,19 @@ async(page)=>{
   await heldWorker.continue();
   await page.unroute('**/worker.js');
   await page.waitForFunction(()=>localStorage.getItem('hg.active'));
-  assert(await page.locator('#page-title').innerText()==='设置','Source initialization stole navigation');
+  assert(await page.locator('#page-title').innerText()==='我的','Source initialization stole navigation');
   await page.locator('nav [data-view=home]').click();
   await page.locator('.feature').waitFor();
   await page.setViewportSize({width:390,height:844});
   assert(await page.locator('#page-title').innerText()==='首页','Home title');
   assert(await page.locator('#quick-search').count()===0,'Duplicate search shortcut');
-  assert(await page.locator('nav button').count()===5,'Five navigation destinations');
+  assert(await page.locator('nav button').count()===4,'Four navigation destinations');
+  assert(await page.getByRole('button',{name:'打开详情：影片 1',exact:true}).count()===1,'Duplicate feature');
   const dimensions=[];
   for(const width of [320,390,768,820,1024,1440]){
     await page.setViewportSize({width,height:900});
     const measure=await page.evaluate(()=>{
-      const grid=document.querySelector('.media-list'),cards=[...grid.children].slice(0,2).map(e=>e.getBoundingClientRect());
+      const grid=document.querySelector('.media-list'),cards=[...grid.children].filter(e=>e.offsetWidth).slice(0,2).map(e=>e.getBoundingClientRect());
       return {width:innerWidth,scroll:document.documentElement.scrollWidth,columns:getComputedStyle(grid).gridTemplateColumns.split(' ').length,sameRow:cards[0].y===cards[1].y,sameWidth:Math.abs(cards[0].width-cards[1].width)<1};
     });
     assert(measure.width===measure.scroll,'Overflow at '+width);
@@ -60,14 +61,27 @@ async(page)=>{
   await page.getByRole('button',{name:'推荐',exact:true}).click();
   assert(await page.locator('.home-banner').isVisible(),'Recommended banner');
   await page.getByRole('button',{name:'收藏影片 1',exact:true}).first().click();
-  for(const [view,title] of [['search','搜索'],['library','收藏'],['plugins','插件'],['settings','设置']]){
-    await page.locator('nav [data-view="'+view+'"]').click();
+  for(const [view,title] of [['search','搜索'],['library','我的收藏'],['plugins','插件'],['settings','我的']]){
+    await page.locator('nav [data-view="'+(view==='library'?'settings':view)+'"]').click();
+    if(view==='library')await page.getByRole('button',{name:'我的收藏',exact:true}).click();
     assert(await page.locator('#page-title').innerText()===title,'Destination title');
     assert(!await page.locator('#source-switch').isVisible(),'Source shown outside home: '+view);
     if(view==='search'){
       await page.getByRole('searchbox').fill('关键字');
       await page.locator('.search-form button').click();
-      await page.getByRole('button',{name:'打开详情：关键字 搜索结果'}).waitFor();
+      const matches=page.getByRole('button',{name:'打开详情：关键字 搜索结果'});
+      await matches.nth(5).waitFor();
+      await page.locator('summary').click();
+      await page.getByLabel('当前插件',{exact:true}).check();
+      await page.locator('.search-form button').click();
+      await matches.first().waitFor();
+      assert(await matches.count()===1,'Current source search');
+      await page.locator('summary').click();
+      await page.getByLabel('片库一',{exact:true}).check();
+      await page.getByLabel('片库二',{exact:true}).check();
+      await page.locator('.search-form button').click();
+      await matches.nth(1).waitFor();
+      assert(await matches.count()===2,'Multi-source search');
     }
     if(view==='library')assert(await page.locator('.media-card').count()===1,'Favorite missing');
     if(view==='plugins'){

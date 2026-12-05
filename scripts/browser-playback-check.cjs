@@ -28,14 +28,15 @@ async(page)=>{
   await page.locator('video').evaluate(v=>{v.muted=true;v.play().catch(()=>{});});
   await page.waitForFunction(()=>document.querySelector('video').currentTime>0.4,null,{timeout:20000});
   const resolver=await page.locator('video').evaluate(v=>({currentTime:v.currentTime,readyState:v.readyState,error:v.error?.code||null}));
-  await page.getByRole('button',{name:'直接视频',exact:true}).click();
+  await page.getByRole('button',{name:'下一集',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('video')?.getAttribute('src')?.startsWith('/media/'));
   await page.locator('video').evaluate(v=>{v.muted=true;v.play().catch(()=>{});});
   await page.waitForFunction(()=>document.querySelector('video').currentTime>0.4,null,{timeout:20000});
   await page.locator('video').evaluate(v=>{v.currentTime=3;});
   await page.waitForFunction(()=>document.querySelector('video').currentTime>=3&&document.querySelector('video').readyState>=2);
   const direct=await page.locator('video').evaluate(v=>({currentTime:v.currentTime,duration:v.duration,readyState:v.readyState,error:v.error?.code||null}));
-  await page.getByRole('button',{name:'无匹配解析器',exact:true}).click();
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('hg.history'))?.[0]?.episodeId==='video');
+  await page.locator('video').evaluate(v=>{v.currentTime=v.duration-0.25;});
   await page.getByText(/未安装匹配的解析器/).waitFor();
   if(await page.locator('video').isVisible())throw Error('Unsupported page displays player');
   await page.getByRole('button',{name:'误标网页',exact:true}).click();
@@ -49,7 +50,10 @@ async(page)=>{
     dimensions.push(size);
   }
   await page.setViewportSize({width:390,height:844});
-  await page.getByRole('button',{name:'设置',exact:true}).click();
+  await page.getByRole('button',{name:'我的',exact:true}).click();
+  await page.getByRole('button',{name:/播放链路检查 · 直接视频/}).click();
+  await page.waitForFunction(()=>document.querySelector('video')?.getAttribute('src')?.startsWith('/media/'));
+  await page.getByRole('button',{name:'我的',exact:true}).click();
   if(await page.getByRole('switch').count()!==1)throw Error('Not a single global switch');
   await page.getByRole('button',{name:'首页',exact:true}).click();
   await page.locator('#source-switch').click();

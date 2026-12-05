@@ -8,6 +8,7 @@ const read=(key,fallback)=>JSON.parse(localStorage.getItem('hg.'+key)||JSON.stri
 const write=(key,value)=>localStorage.setItem('hg.'+key,JSON.stringify(value));
 let installed=read('plugins',[]),favorites=read('favorites',[]),active=null,view='home',sequence=0;
 let adultEnabled=read('adultEnabled',false)===true;
+let watched=read('history',[]);
 const needsConsent=e=>needs(e,adultEnabled),canBrowse=e=>browse(e,adultEnabled),assertConsent=e=>consent(e,adultEnabled);
 const workers=new Map();
 let stopPlayback=()=>{};
@@ -67,8 +68,8 @@ function renderCards(items,parent,{featured=false,pluginId=active?.entry.meta.id
     const sourceId=item.pluginId||pluginId;
     if(!canBrowse(installed.find(p=>p.meta.id===sourceId)))continue;
     const card=el('article',undefined,{className:featured?'feature':'media-card'}),open=button('',async()=>{
-      if(active?.entry.meta.id!==sourceId){const origin=view;await choose(sourceId);view=origin;}
-      await detail(item.id);
+      const generation=sequence,source=workers.get(sourceId)||await load(installed.find(p=>p.meta.id===sourceId));
+      if(generation===sequence)await detail(item.id,source);
     });
     open.className=featured?'feature-open':'card-open';open.setAttribute('aria-label','打开详情：'+(item.title||item.id));
     const image=el('span',undefined,{className:'media-frame'});image.append(cover(item,sourceId));if(item.badge||item.remark)image.append(el('span',item.badge||item.remark,{className:'media-badge'}));
@@ -80,7 +81,7 @@ function renderCards(items,parent,{featured=false,pluginId=active?.entry.meta.id
 }
 function renderLibrary(){covers.reset();content.replaceChildren();const visible=favorites.filter(f=>canBrowse(installed.find(p=>p.meta.id===f.pluginId)));if(!visible.length)return empty('还没有可显示的收藏','点影片上的书签，留到下次看。');renderCards(visible,content);}
 function updateShell(){
-  const names={home:'首页',search:'搜索',library:'收藏',plugins:'插件',settings:'设置',detail:'影片详情'};
+  const names={home:'首页',search:'搜索',library:'我的收藏',plugins:'插件',settings:'我的',detail:'影片详情'};
   $('#page-title').textContent=names[view]||'插件';$('#source-switch').hidden=view!=='home';
   $('#source-switch').setAttribute('aria-label','切换内容源：'+($('#source-label').textContent||'选择内容源'));
   document.body.dataset.view=view;
@@ -91,37 +92,101 @@ async function show(next){
   stopPlayback();closeSheet();covers.reset();view=next;const generation=++sequence;content.querySelector('video')?.pause();content.replaceChildren();tell('');
   updateShell();window.scrollTo(0,0);
   if(view==='plugins')return pluginPage(generation);
-  if(view==='settings'){content.append(matureControl());return;}
-  if(view==='library')return renderLibrary();
-  if(!active){empty('从一个内容源开始','导入订阅或插件，建立你的片库。');content.append(button('添加内容源',()=>show('plugins'),true));return;}
-  if(view==='search'){
-    if(!active.methods.includes('search.search'))return empty('此来源不支持搜索','请选择另一个来源。');
-    const form=el('form',undefined,{className:'row search-form'}),q=el('input',undefined,{placeholder:'搜索影片、剧集',type:'search',ariaLabel:'搜索关键词'}),results=el('div');let query='',searchTurn=0;
-    form.append(q,el('button','搜索',{type:'submit',className:'primary'}));
-    const search=async(cursor,turn=searchTurn)=>{const source=active;const page=await invoke('search.search',{query,cursor,limit:30});if(generation!==sequence||source!==active||turn!==searchTurn)return;renderCards(page.items||[],results);if(!(page.items||[]).length&&!cursor)results.append(el('p','没有匹配内容'));if(page.next){const more=button('加载更多',async()=>{await search(page.next,turn);more.remove();});results.append(more);}};
-    form.onsubmit=e=>{e.preventDefault();run(async()=>{query=q.value.trim();if(!query)return;++searchTurn;results.replaceChildren();tell('正在搜索…');await search();if(generation===sequence)tell('');});};content.append(form,results);return;
+  if(view==='settings'){
+    content.append(matureControl(),button('我的收藏',()=>show('library')),el('h2','观看历史'));
+    const visible=watched.filter(r=>canBrowse(installed.find(p=>p.meta.id===r.pluginId)));
+    if(!visible.length)content.append(el('p','暂无观看记录',{className:'muted'}));
+    for(const r of visible){const entry=installed.find(p=>p.meta.id===r.pluginId);
+      const row=button(r.title+' · '+r.label+' · '+entry.meta.name,async()=>{
+        const source=workers.get(r.pluginId)||await load(entry);
+        if(sequence===generation)await detail(r.id,source,r);
+      });row.className='source-line';content.append(row);
+    }return;
   }
+  if(view==='library'){renderLibrary();return;}
+  if(view==='search')return searchPage(generation);
+  if(!active){empty('从一个内容源开始','导入订阅或插件，建立你的片库。');content.append(button('添加内容源',()=>show('plugins'),true));return;}
   if(!active.methods.includes('home.getSections'))return empty('此来源没有首页','可尝试搜索。');
   tell('正在读取内容…');
   const filters=el('div',undefined,{className:'filters',role:'group',ariaLabel:'内容分区'}),banner=el('div',undefined,{className:'home-banner'}),sections=[];let selected=null;const filterButtons=[];
   const filterSection=(index)=>{selected=index;banner.hidden=index!==null;sections.forEach((node,i)=>node.hidden=index!==null&&i!==index);filterButtons.forEach((b,i)=>b.setAttribute('aria-pressed',String((i===0?null:i-1)===index)));};
   const all=button('推荐',()=>filterSection(null));all.setAttribute('aria-pressed','true');filters.append(all);filterButtons.push(all);content.append(filters,banner);
   const home=async cursor=>{const source=active;const page=await invoke('home.getSections',{cursor,limit:30});if(generation!==sequence||source!==active)return;
-    for(const section of page.items||[]){const index=sections.length,box=el('section',undefined,{className:'content-section'}),tab=button(section.title||'精选',()=>filterSection(index));filterButtons.push(tab);filters.append(tab);sections.push(box);box.append(el('h2',section.title||'精选'));const items=section.items||[];if(!banner.children.length&&items.length)renderCards(items.slice(0,1),banner,{featured:true});renderCards(items,box);content.append(box);}filterSection(selected);
+    for(const section of page.items||[]){const index=sections.length,box=el('section',undefined,{className:'content-section'}),tab=button(section.title||'精选',()=>filterSection(index));filterButtons.push(tab);filters.append(tab);sections.push(box);box.append(el('h2',section.title||'精选'));const items=section.items||[];
+      if(!banner.children.length&&items.length){banner.dataset.mediaId=items[0].id;renderCards(items.slice(0,1),banner,{featured:true});}
+      renderCards(items,box);for(const card of box.querySelectorAll('.media-card'))if(card.querySelector('[data-favorite]').dataset.favorite===banner.dataset.mediaId)card.classList.add('banner-duplicate');
+      content.append(box);}filterSection(selected);
     if(page.next){const more=button('加载更多分区',async()=>{await home(page.next);more.remove();});content.append(more);}
     if(!(page.items||[]).length&&!cursor)empty('暂无内容','可尝试搜索或更换来源。');tell('');};await home();
 }
-async function detail(id){
-  stopPlayback();assertConsent(active?.entry);
-  const source=active,generation=++sequence,returnView=view;view='detail';updateShell();tell('正在读取详情…');const data=await invoke('media.getDetail',{id});if(generation!==sequence||source!==active)return;
-  covers.reset();window.scrollTo(0,0);content.querySelector('video')?.pause();content.replaceChildren(button('← 返回'+(returnView==='library'?'收藏':returnView==='search'?'搜索':'首页'),()=>show(returnView==='detail'?'home':returnView)),el('h2',data.title),el('p',data.description||'',{className:'muted'}));tell('');
-  content.append(favoriteButton({...data,id},source.entry.meta.id,true));
-  const playerArea=el('div'),choices=el('div',undefined,{className:'row'}),video=el('video',undefined,{controls:true,playsInline:true,preload:'metadata',hidden:true});video.setAttribute('playsinline','');playerArea.append(choices,video);content.append(playerArea);let playbackSeq=0,sessionId=null;
+function searchPage(generation){
+  const entries=installed.filter(canBrowse),form=el('form'),input=el('input',undefined,{type:'search',placeholder:'搜索影片、剧集',ariaLabel:'搜索关键词'});
+  const row=el('div',undefined,{className:'row search-form'}),scope=el('details'),summary=el('summary','全部可用插件'),results=el('div');
+  row.append(input,el('button','搜索',{type:'submit',className:'primary'}));
+  scope.append(summary);
+  const options=[['全部可用插件','all'],['当前插件','current'],...entries.map(e=>[e.meta.name,'plugin:'+e.meta.id])];
+  const checks=[];
+  let turn=0;
+  for(const [name,value] of options){
+    const label=el('label'),check=el('input',undefined,{type:'checkbox',value,checked:value==='all'});
+    check.disabled=value==='current'&&!active;
+    check.onchange=()=>{
+      if(check.checked)for(const other of checks)if(other!==check&&(!value.startsWith('plugin:')||!other.value.startsWith('plugin:')))other.checked=false;
+      if(!checks.some(c=>c.checked))checks[0].checked=true;
+      summary.textContent=checks.filter(c=>c.checked).map(c=>c.parentNode.textContent).join('、');
+    };
+    label.append(check,name);checks.push(check);scope.append(label);
+  }
+  form.append(row,scope);content.append(form,results);
+  form.onsubmit=async event=>{
+    event.preventDefault();const query=input.value.trim();if(!query)return;
+    const ticket=++turn,live=()=>generation===sequence&&ticket===turn;
+    scope.open=false;covers.reset();results.replaceChildren();tell('正在搜索…');
+    const selected=entries.filter(e=>checks[0].checked||(checks[1].checked&&e===active?.entry)||checks.some(c=>c.checked&&c.value==='plugin:'+e.meta.id));
+    const jobs=selected.map(entry=>{
+      const group=el('section');results.append(group);
+      return async()=>{
+        try{
+          const handle=workers.get(entry.meta.id)||await load(entry);
+          if(!live()||!handle.methods.includes('search.search'))return;
+          const fetchPage=async cursor=>{
+            const page=await handle.call('call',{method:'search.search',params:{query,cursor,limit:30}});
+            if(!live())return;
+            if(!group.children.length)group.append(el('h2',entry.meta.name));
+            renderCards(page.items||[],group,{pluginId:entry.meta.id});
+            if(!page.items?.length&&!cursor)group.append(el('p','没有匹配内容'));
+            if(page.next&&page.next!==cursor){const more=button('加载更多',async()=>{await fetchPage(page.next);more.remove();});group.append(more);}
+          };
+          await fetchPage();
+        }catch(error){if(live())group.append(el('p',entry.meta.name+' · '+error.message));}
+      };
+    });
+    await Promise.all(Array.from({length:Math.min(3,jobs.length)},async()=>{while(live()&&jobs.length)await jobs.shift()();}));
+    if(live())tell(results.textContent?'':'没有可搜索的插件');
+  };
+}
+async function detail(id,source=active,resume=null){
+  stopPlayback();assertConsent(source?.entry);
+  const generation=++sequence,returnView=view;view='detail';updateShell();tell('正在读取详情…');const data=await source.call('call',{method:'media.getDetail',params:{id}});if(generation!==sequence)return;
+  covers.reset();window.scrollTo(0,0);
+  const bar=el('div',undefined,{className:'detail-actions'});
+  bar.append(button('← 返回'+({library:'收藏',search:'搜索',settings:'我的'}[returnView]||'首页'),()=>show(returnView)),favoriteButton({...data,id},source.entry.meta.id,true));
+  const choices=el('div',undefined,{className:'row'}),video=el('video',undefined,{controls:true,playsInline:true,preload:'metadata'});
+  content.replaceChildren(bar,el('h2',data.title),video);
+  if(data.description)content.append(el('p',data.description,{className:'muted'}));
+  const nextEpisode=button('下一集',()=>advance());nextEpisode.hidden=true;content.append(choices,nextEpisode);tell('');
+  let playbackSeq=0,sessionId=null,advance=()=>{},resumeButton;
   const release=()=>{if(sessionId){api('playback',{action:'release',id:sessionId}).catch(()=>{});sessionId=null;}};
   stopPlayback=()=>{++playbackSeq;video.pause();video.removeAttribute('src');video.load();release();};
   video.onerror=async()=>{if(!video.getAttribute('src')||generation!==sequence)return;const id=sessionId;let text=videoError(video.error);if(id){try{const status=await api('playback',{action:'status',id});if(status.errorDetail)text=status.errorDetail.message;}catch{}}if(generation===sequence&&id===sessionId)tell(text+'；可重新选择分集或切换线路。',true);};
   for(const list of data.playlists||[]){content.append(el('h3',list.label||'播放列表'));const episodes=el('div',undefined,{className:'episodes'});content.append(episodes);
+    const buttons=[];let cursor=list.next,more,fetchMore;
     const add=items=>{for(const ep of items){const b=button(ep.label||ep.title||String(ep.index),async()=>{
+      const index=buttons.indexOf(b);
+      const next=()=>buttons.slice(index+1).find(candidate=>!candidate.disabled);
+      nextEpisode.hidden=!next()&&!cursor;
+      advance=async()=>{const stamp=playbackSeq;if(!next()&&cursor&&fetchMore)await fetchMore();if(generation===sequence&&stamp===playbackSeq){nextEpisode.hidden=!next()&&!cursor;next()?.click();}};
+      video.onended=null;video.onplaying=null;video.ontimeupdate=null;
       const turn=++playbackSeq;release();video.hidden=true;video.pause();video.removeAttribute('src');video.load();choices.replaceChildren();tell('正在解析播放地址…');
       const resolved=await source.call('call',{method:'media.resolvePlayback',params:{mediaId:id,episodeId:ep.id,playlistId:list.id,reason:'play',codecs:media.codecs}});
       if(generation!==sequence||turn!==playbackSeq)return;
@@ -151,14 +216,23 @@ async function detail(id){
           if(quality!==qualityTurn||generation!==sequence||turn!==playbackSeq){if(prepared.id)api('playback',{action:'release',id:prepared.id}).catch(()=>{});return;}
           if(prepared.kind){await present({streams:[prepared]},provider,isResolver);return;}
           sessionId=prepared.id;video.hidden=false;video.src=prepared.url;
+          const record=()=>{if(generation!==sequence||turn!==playbackSeq)return;
+            const pluginId=source.entry.meta.id;
+            watched=[{pluginId,id,title:data.title,episodeId:ep.id,playlistId:list.id,label:b.textContent,at:Date.now()},...watched.filter(r=>r.pluginId!==pluginId||r.id!==id)].slice(0,100);
+            write('history',watched);
+          };
+          video.onplaying=record;video.onended=()=>run(advance);
           video.onloadedmetadata=()=>{const t=read(progressKey,0);if(t>0&&t<video.duration-5)video.currentTime=t;};tell('');
           try{await video.play();}catch(e){if(e.name==='NotAllowedError')tell('地址已就绪，点击播放器开始播放');else if(e.name!=='AbortError'&&!video.error)tell(e.message,true);}
         };
         video.ontimeupdate=()=>{if(video.currentTime>0)write(progressKey,Math.floor(video.currentTime));};select.onchange=()=>run(play);await play();
       };await present(resolved,source);
-    });if(ep.locked){b.disabled=true;b.title=ep.lockReason||'不可播放';}episodes.append(b);}};add(list.episodes||[]);
-    if(list.next && source.methods.includes('media.listEpisodes')){let cursor=list.next;const more=button('更多分集',async()=>{const page=await source.call('call',{method:'media.listEpisodes',params:{mediaId:id,playlistId:list.id,cursor,limit:50}});add(page.items||[]);cursor=page.next;if(!cursor)more.remove();});episodes.append(more);}
+    });if(ep.locked){b.disabled=true;b.title=ep.lockReason||'不可播放';}buttons.push(b);episodes.append(b);if(resume?.playlistId===list.id&&resume.episodeId===ep.id)resumeButton=b;}};add(list.episodes||[]);
+    if(cursor&&source.methods.includes('media.listEpisodes')){let pending;fetchMore=()=>pending??=(async()=>{const page=await source.call('call',{method:'media.listEpisodes',params:{mediaId:id,playlistId:list.id,cursor,limit:50}});if(generation!==sequence)return;add(page.items||[]);cursor=page.next!==cursor?page.next:null;if(!cursor)more.remove();})().finally(()=>pending=null);more=button('更多分集',fetchMore);content.append(more);
+      if(resume?.playlistId===list.id)for(let pages=0;!resumeButton&&cursor&&pages<20&&generation===sequence;pages++)await fetchMore();
+    }else cursor=null;
   }
+  if(generation===sequence)resumeButton?.click();
 }
 async function install(code,settings={},options={}){
   if(new TextEncoder().encode(code).length>2097152)throw Error('插件超过 2 MiB');

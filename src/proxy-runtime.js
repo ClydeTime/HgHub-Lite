@@ -29,3 +29,13 @@ function runHG(app) {
     return $done({response});
   });
 }
+
+function detectHost() {
+  if (typeof Egern !== 'undefined') return 'Egern';
+  if (typeof $task !== 'undefined' && typeof $prefs !== 'undefined') return 'Quantumult X';
+  if (typeof $loon !== 'undefined') return 'Loon';
+  if (typeof $rocket !== 'undefined') return 'Shadowrocket';
+  if (typeof $environment !== 'undefined' && $environment['stash-version']) return 'Stash';
+  return 'Surge';
+}
+runHG(detectHost());
